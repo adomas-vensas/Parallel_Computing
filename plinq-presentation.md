@@ -1,36 +1,42 @@
 # Parallel LINQ in C#: When Does Splitting the Work Help?
 
-This is a spoken script for the 30-minute lecture. The timings include moving the cards, showing the code, and giving the audience a few seconds to make predictions. Bracketed directions are for you. The benchmark section has a few blanks for your actual measurements.
+This is a spoken script for the 30-minute lecture. The first 15 minutes use demonstrations you can do yourself. The first audience prompt comes during the benchmark. Bracketed directions are for you. The benchmark section has a few blanks for your actual measurements.
 
 ## 0–4 min · Would more people make this faster?
 
-*[Show the historical photo of postal clerks. Hold up a stack of envelopes or numbered index cards.]*
+*[Start with the historical photo full-screen. Hold up a thick stack of envelopes or index cards. Set out three spots on the desk for the piles.]*
 
-Imagine this pile has a thousand envelopes in it. My job is to check each one and keep the ones addressed to Vilnius. I could work through the pile myself. Or I could give part of the pile to two other people, have all three of us check envelopes at the same time, and put the results together at the end.
+I’ve got a thousand envelopes to get through. I’m looking for the ones addressed to Vilnius. If this whole pile is mine, I start at the top and work my way down.
 
-Quick show of hands. With a thousand envelopes, who would take the help?
+*[Check the first envelope yourself. Then divide the stack into three piles.]*
 
-*[Pause. Hold up just two envelopes.]*
+With three clerks, each of us can take a pile and start at the same time. For a stack this size, I’d take the help.
 
-What about now? I could hand one of these to somebody, explain the rule, wait for their answer, and bring our results together. Or I could just look at both envelopes myself.
+*[Slide the piles aside. Hold up two envelopes. Start to set one aside for another clerk, then check both yourself.]*
+
+Now there are only two. By the time I hand one over and explain what I’m looking for, I could have checked both. Same job, same rule. A much smaller pile changes my decision.
 
 That’s the trade-off we’re going to look at today. Having more people lets us check more envelopes at once. It also gives us some extra work: dividing the pile, coordinating, and putting the results back together. The same thing can happen when a program spreads a calculation across several CPU cores.
 
 There’s another reason the envelope example works. To check this envelope, I only need to look at *this envelope*. I can do that while somebody else checks theirs. I don’t need to know their result first. That’s what I mean today when I say the work is **independent**.
 
-We’ll start with a small query in C#, let .NET run it in parallel, and then look at two workloads where the cost of each item is very different. If you’ve never written C# before, the query is short enough that we can read it together.
+In a minute I’ll make the equivalent of splitting that pile by adding one line of C#. Then I’ll put a stopwatch on two versions of the same job. First, here’s what the job looks like with just six cards.
 
 *[Visual source: Library of Congress photograph of New York postal clerks, circa 1914–1915. [View the original photo](https://www.loc.gov/pictures/item/2014697413/)]*
 
 ## 4–9 min · What does a LINQ query do?
 
-*[Lay out six cards numbered 1 through 6. Reveal the code as you demonstrate each step.]*
+*[Lay out six cards numbered 1 through 6. Keep the code hidden for the first pass. Leave an empty row for the result.]*
 
-Let’s give ourselves a smaller pile. Here are the numbers one through six. Our job is to keep the even numbers and double each one. What should the result be?
+Here’s my input. I’m going to do two things to it. First, anything odd goes off the table.
 
-*[Give the room a few seconds. Move 1, 3, and 5 aside. Put 4, 8, and 12 on the result row.]*
+*[Slide 1, 3, and 5 away. Point to the surviving cards.]*
 
-We kept two, four, and six. After doubling them, the result is four, eight, and twelve. Here’s the same task written in C#.
+Two, four, six. Now each of these cards is worth twice what it says.
+
+*[Place the result cards 4, 8, and 12 in the empty row. Reveal the code and point to each line as you explain it.]*
+
+Four, eight, twelve. Here’s what those moves look like in C#.
 
 ```csharp
 var result = numbers
@@ -51,11 +57,11 @@ There’s one detail here that matters for our timing demo. `Where` and `Select`
 
 *[Point to cards 2 and 6.]*
 
-When I double two, do I need to know what happened to six? I can calculate either one first and get the same answer for that number. Keep that in mind when we change the code.
+I can double six while the two card is still sitting there. Six becomes twelve either way. That little bit of independence is what lets me do the next trick.
 
 ## 9–15 min · What changes with `AsParallel()`?
 
-*[Show both versions side by side. Highlight `.AsParallel()` in the second version.]*
+*[Show the sequential version first. Reveal the parallel version beside it, with `.AsParallel()` highlighted. Leave the rest of the code aligned so the change is easy to spot.]*
 
 ```csharp
 var sequential = numbers
@@ -77,13 +83,15 @@ Here’s one way to picture a parallel run. PLINQ splits the input into pieces, 
 
 Let’s walk through the lanes. The first worker gets one and two. It discards one and turns two into four. The second worker gets three and four, and produces eight. The third gets five and six, and produces twelve. Those calculations can overlap in time because each worker has what it needs to do its own work.
 
-*[Bring the three result cards into one row.]*
+*[Bring the three result cards into one row. Then reset them to the ends of their lanes so you can change the finish order.]*
 
 The cards are a sketch of what could happen. We’re using three lanes so it’s easy to see the pieces. In the program, .NET handles how to divide the input and run the workers. PLINQ can also choose a sequential path for some query shapes.
 
 Now think about what I did with my hands. I moved cards into lanes. Each lane applied the rule. Then I moved the results back into one row. Only the middle step was the work we originally wanted to do. The other steps helped us do that work in parallel, and they took time of their own.
 
-There’s one more thing to notice. Suppose the third lane finishes first. We could get twelve before we get four. For this particular query, if all I care about is which numbers came back, that’s fine. If I care which number comes first, we have another requirement. We’ll come back to that after the timings.
+*[Move the result from lane three into the row first, then bring in lanes one and two. Leave 12, 4, 8 visible for a beat.]*
+
+This time the third lane finished first. There’s the twelve, right at the front. Same three values, different order. I’ll leave that row as it is and come back to it after the timings.
 
 *[Optional visual: Show the split-and-join portion of [A1’s fork–join diagram](https://commons.wikimedia.org/wiki/File:Fork_join.svg) alongside your card layout.]*
 
@@ -93,9 +101,9 @@ There’s one more thing to notice. Suppose the third lane finishes first. We co
 
 Let’s give the stopwatch something to decide. I’m going to compare ordinary LINQ and PLINQ twice. In each comparison, both versions get the same input and do the same calculation. I’ve timed the query through `ToArray()`, because that’s where we ask for the results. I ran both versions several times and took the middle time, so one unusually fast or slow run doesn’t decide the result.
 
-The first workload is the one you already know. Keep the even numbers and double them. Doubling a number is quick. PLINQ can split the work, but what do you think will happen to the overall time? Hands up if you think the parallel version wins. What about the sequential version?
+The first workload is the one you already know. Keep the even numbers and double them. Before I show you the bars, hands up if you think the parallel version wins. You can also just keep your prediction in mind.
 
-*[Take a quick vote, then reveal the first pair of bars.]*
+*[Give the room a few seconds. Reveal the first pair of bars even if no hands go up.]*
 
 For this input, ordinary LINQ took **[cheap LINQ time]**, and PLINQ took **[cheap PLINQ time]**.
 
@@ -109,7 +117,7 @@ Now let’s give each worker something more substantial to do. In the second wor
 
 The query still has the same basic structure. We changed what happens inside `Select`. And we still have independent work. The worker counting primes up to one number doesn’t need the answer from the worker counting up to another.
 
-Before you see the result, look back at the first two bars. Do you expect the gap to get bigger, smaller, or stay about the same?
+Keep your first prediction in mind. This time there’s more work inside each item. Let’s see whether that changes which version you’d pick.
 
 *[Pause, then reveal the second pair of bars. Point out the input size and machine shown on the chart.]*
 
@@ -130,11 +138,11 @@ That’s also why adding four workers doesn’t automatically make a query four 
 
 ## 23–27 min · What can change besides speed?
 
-*[Put the result cards back in the order 12, 4, 8.]*
+*[Point back to the row you left on the desk: 12, 4, 8. Place a small marker under the first card.]*
 
-Early on, our sequential query gave us four, eight, and twelve. This row has the same three values in a different order. Is it still a correct answer?
+Here’s the row I left on the desk. If I say “add them up,” I get twenty-four. If I say “give me the first result,” I get twelve. Earlier, the first card was four.
 
-It depends on what somebody does with the result. If I’m adding the three numbers, the order makes no difference. If I promised to return the first even number from the original list, order is part of the answer. In that case, starting this output with twelve would be a problem.
+The same three values are enough for the sum. If I need the first result *in source order*, the position is part of the answer.
 
 By default, PLINQ generally doesn’t guarantee that these results follow the order of the input. If the query needs to preserve that order, I can ask for it with `AsOrdered()`, immediately after `AsParallel()`.
 
@@ -157,9 +165,9 @@ In code, you can get a similar problem if every worker tries to add to the same 
 
 *[Show two options side by side. On the left, ten numbered cards. On the right, a grid of simulation inputs.]*
 
-I’ll leave you with two jobs. Job one is to double ten numbers. Job two is to run a computationally expensive simulation on thousands of different inputs, where each simulation can run independently. Which one would you try with PLINQ first?
+I’ll leave you with two jobs. Job one is to double ten numbers. Job two is to run a computationally expensive simulation on thousands of different inputs, where each simulation can run independently. Pick the one you’d try with PLINQ first.
 
-*[Give the room a few seconds to pick.]*
+*[Pause for a silent choice, then highlight the simulation grid.]*
 
 I’d try the simulations. Each input gives a worker a substantial piece of work, and the worker can do it independently. With ten quick multiplications, there’s very little work to divide in the first place. I’d still measure the simulations before deciding which version to use.
 
