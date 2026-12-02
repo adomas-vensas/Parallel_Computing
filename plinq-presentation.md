@@ -62,13 +62,11 @@ var renderedTiles = tiles.AsParallel()
 
 `AsParallel()` switches the following operations to their Parallel LINQ implementations. The input, filter, and tile renderer stay the same. PLINQ can partition the collection, have worker threads process the partitions across CPU cores, and collect their results. It decides how to execute the query and can take a sequential path for some query shapes.
 
-*[Show [09 · One worker](presentation_images/plinq-09-one-worker.png). Point to the finish marker at 23.]*
+*[Show [10 · Sequential and parallel timelines](presentation_images/plinq-10-parallel-workers.png). Point to the single worker and the finish marker at 23 in the top timeline.]*
 
-In the first timeline, one worker renders each tile in turn. Its finish time includes all of the tile work.
+In the top timeline, one worker renders each tile in turn. Its finish time includes all of the tile work.
 
-*[Advance to [10 · Parallel workers](presentation_images/plinq-10-parallel-workers.png) to reveal the three worker lanes below the sequential timeline.]*
-
-In the second timeline, several workers are making progress over the same period. Once we ask for the complete array, what matters is when the last worker finishes and the results have been collected. The time it takes to divide the input and coordinate that work is part of the run too.
+In the lower timeline, several workers are making progress over the same period. Once we ask for the complete array, what matters is when the last worker finishes and the results have been collected. The time it takes to divide the input and coordinate that work is part of the run too.
 
 *[Show [11 · Load balance](presentation_images/plinq-11-load-balance.png). Point to tiles A and B in each schedule, then compare the finish markers at 15 and 10.]*
 
