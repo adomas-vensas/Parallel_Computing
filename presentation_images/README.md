@@ -1,6 +1,6 @@
 # PLINQ presentation visuals
 
-The 19 PNGs are full-slide 1920 × 1080 images. Follow the cues in order. The worker schedules are illustrative. The benchmark charts use measured results from the C# demo.
+The 19 PNGs are full-slide 1920 × 1080 images. Follow the cues in order. Image 10 shows one measured run per mode. Image 11 uses measured tile durations in two illustrative schedules. The benchmark charts show medians from separate runs.
 
 | Time | Images and cues |
 |---|---|
@@ -12,3 +12,5 @@ The 19 PNGs are full-slide 1920 × 1080 images. Follow the cues in order. The wo
 | **27–30 min** | Briefly return to [03 · Last tile](plinq-03-last-tile.png), then advance to [20 · Completed frame and results](plinq-20-completed-frame-and-results.png). |
 
 The original render is *Classroom* by Christophe Seux. Some diagrams use the simplified C# renderer’s output so the tile coordinates match the example. [Blender demo files](https://www.blender.org/download/demo-files/#cycles)
+
+The [tile trace CSV](plinq-renderer-trace.csv) records start and finish times in milliseconds for all 240 tiles in each mode. The runs use a 640 × 360 frame, 32 px tiles, and 10 samples per pixel with the preview off. Both modes produced the same pixel fingerprint (39EDF99C3B58). The selected pair was closest to the medians of three traced pairs. In image 11, A–F identify six full-size tiles from the sequential trace, rounded to the nearest millisecond.

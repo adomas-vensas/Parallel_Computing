@@ -62,17 +62,17 @@ var renderedTiles = tiles.AsParallel()
 
 `AsParallel()` switches the following operations to their Parallel LINQ implementations. The input, filter, and tile renderer stay the same. PLINQ can partition the collection, have worker threads process the partitions across CPU cores, and collect their results. It decides how to execute the query and can take a sequential path for some query shapes.
 
-*[Show [10 · Sequential and parallel timelines](presentation_images/plinq-10-parallel-workers.png). Point to the single worker and the finish marker at 23 in the top timeline.]*
+*[Show [10 · Sequential and parallel timelines](presentation_images/plinq-10-parallel-workers.png). Point to the sequential finish marker at 12.34 seconds, then to the six PLINQ worker lanes and their finish marker at 2.55 seconds.]*
 
-In the top timeline, one worker renders each tile in turn. Its finish time includes all of the tile work.
+These timelines are from an actual run of each mode with our ten-sample setting. Each stripe is a tile. In the top timeline, one worker renders the tiles in turn. The query finishes in **12.34 seconds**, including result collection.
 
-In the lower timeline, several workers are making progress over the same period. Once we ask for the complete array, what matters is when the last worker finishes and the results have been collected. The time it takes to divide the input and coordinate that work is part of the run too.
+In the lower timeline, six workers overlap their tile work. The query finishes in **2.55 seconds**. Some workers finish earlier, but the array is only ready once the last worker finishes and the results are collected. These are times from a traced run of each mode. We’ll look at the benchmark medians separately.
 
-*[Show [11 · Load balance](presentation_images/plinq-11-load-balance.png). Point to tiles A and B in each schedule, then compare the finish markers at 15 and 10.]*
+*[Show [11 · Load balance](presentation_images/plinq-11-load-balance.png). Point to tiles A and B in each schedule, then compare the finish markers at 139 and 114 milliseconds.]*
 
-Here are two ways to distribute the same six tiles across three workers. Two tiles take eight and seven time units. The other four take two each. Every lane gets two tiles. In the first schedule, the two expensive tiles land in the same lane, so the frame waits fifteen units for that worker. In the second schedule, we put one expensive tile and one short tile in each of two lanes. The longest lane now takes ten units. The image is the same, and the total tile work is the same. The finish time changes because the work is better balanced.
+I picked six tiles from the sequential trace. The two slower tiles took **71 and 68 milliseconds**. The other four took between **43 and 47 milliseconds**. Now imagine giving two tiles to each of three workers. If the two slow tiles go to the same worker, that lane takes **139 milliseconds**. Give each slow tile to a different worker and pair it with a faster one, and the longest lane takes **114 milliseconds**. We’ve done the same tile work, but the last worker finishes 25 milliseconds sooner in the second schedule.
 
-That’s the distinction between dividing the *input* evenly and dividing the *work* evenly. The diagram is deliberately simple. It illustrates how a long-running worker can determine the overall time, rather than describing exactly which worker PLINQ uses for a particular tile.
+That’s the distinction between dividing the *input* evenly and dividing the *work* evenly. The tile durations came from the renderer. The two assignments are illustrative, so their finish times show the effect of load balance alone.
 
 *[Show [12 · An early-finishing tile](presentation_images/plinq-12-early-finishing-tile.png). Point to T48 at the end of the input list, then to its position near the start of the completion list.]*
 
@@ -80,7 +80,7 @@ We’ve also separated two kinds of order. Tiles have a spatial order in the ima
 
 For now, we’ve established that the renderer *can* do the work in parallel. The next question is whether the timing justifies it.
 
-*[The schedules show illustrative time units. Their finish markers exclude setup and result collection. [Microsoft’s guide to the factors that affect PLINQ speedup](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/understanding-speedup-in-plinq)]*
+*[The timelines show measured query times in seconds. The load-balance model uses measured tile durations rounded to milliseconds and excludes scheduling and result collection. [Renderer trace](presentation_images/plinq-renderer-trace.csv) · [Microsoft’s guide to the factors that affect PLINQ speedup](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/understanding-speedup-in-plinq)]*
 
 ## 15–23 min · Measuring when PLINQ helps
 
