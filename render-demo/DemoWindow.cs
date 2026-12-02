@@ -193,7 +193,7 @@ internal sealed class DemoWindow : Form
         preview.ShowFrame(frame, settings);
         metrics.Text = $"{mode} · 0 / {tileCount} tiles";
         var sampleUnit = settings.Samples == 1 ? "sample" : "samples";
-        renderDetails.Text = $"{settings.Width} × {settings.Height}\n px" +
+        renderDetails.Text = $"{settings.Width} × {settings.Height} px\n" +
             $"{settings.TileSize} px tiles\n" +
             $"{renderer.TriangleCount:N0} scene triangles";
 
