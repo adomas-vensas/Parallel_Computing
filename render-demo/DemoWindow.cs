@@ -23,9 +23,9 @@ internal sealed class DemoWindow : Form
     private readonly Button stopReset = MakeButton("Reset");
     private readonly Button showReference = MakeButton("Reference frame");
     private readonly Font stopButtonBold = new("Segoe UI", 10, FontStyle.Bold);
-    private readonly Label caption = MakeLabel("", 11, Muted);
     private readonly Label metrics = MakeLabel("", 14, Accent);
     private readonly Label comparison = MakeLabel("", 11, Muted);
+    private readonly Label renderDetails = MakeLabel("", 9, Muted);
     private readonly NumericUpDown samples = new() { Minimum = 1, Maximum = 256, Width = 78 };
     private readonly System.Windows.Forms.Timer refresh = new() { Interval = 30 };
     private readonly ConcurrentQueue<TileResult> completed = new();
@@ -56,12 +56,11 @@ internal sealed class DemoWindow : Form
 
         var root = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, Padding = new Padding(24, 16, 24, 16), ColumnCount = 1, RowCount = 4
+            Dock = DockStyle.Fill, Padding = new Padding(24, 16, 24, 16), ColumnCount = 1, RowCount = 3
         };
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 55));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         Controls.Add(root);
         root.Controls.Add(MakeLabel("Rendering a 3D scene, tile by tile", 24, Ink), 0, 0);
 
@@ -94,7 +93,6 @@ internal sealed class DemoWindow : Form
         body.Controls.Add(preview, 0, 0);
         body.Controls.Add(Sidebar(), 1, 0);
         root.Controls.Add(body, 0, 2);
-        root.Controls.Add(caption, 0, 3);
 
         refresh.Tick += (_, _) => ShowProgress();
         sequential.Click += async (_, _) => await RunAsync(useParallel: false);
@@ -116,26 +114,39 @@ internal sealed class DemoWindow : Form
 
     private Control Sidebar()
     {
-        var sidebar = new FlowLayoutPanel
+        var sidebar = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
-            Padding = new Padding(16, 12, 12, 0), Margin = new Padding(16, 0, 0, 0), BackColor = Panel
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
+            Padding = new Padding(16, 12, 12, 12), Margin = new Padding(16, 0, 0, 0), BackColor = Panel
         };
-        sidebar.Controls.Add(MakeLabel("SEQUENTIAL", 10, Muted));
-        sidebar.Controls.Add(Code("tiles\n    .Where(InRegion)\n    .Select(RenderTile)\n    .ToArray();"));
-        sidebar.Controls.Add(MakeLabel("PLINQ", 10, Muted));
-        sidebar.Controls.Add(Code("tiles\n    .AsParallel()\n    .Where(InRegion)\n    .Select(RenderTile)\n    .ToArray();"));
-        sidebar.Controls.Add(metrics);
-        sidebar.Controls.Add(comparison);
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var codeAndResults = Flow();
+        codeAndResults.FlowDirection = FlowDirection.TopDown;
+        var sequentialHeading = MakeLabel("SEQUENTIAL", 10, Muted);
+        var parallelHeading = MakeLabel("PLINQ", 10, Muted);
+        sequentialHeading.Margin = parallelHeading.Margin = new Padding(0, 4, 0, 2);
+        codeAndResults.Controls.Add(sequentialHeading);
+        codeAndResults.Controls.Add(Code("tiles\n    .Where(InRegion)\n    .Select(RenderTile)\n    .ToArray();"));
+        codeAndResults.Controls.Add(parallelHeading);
+        codeAndResults.Controls.Add(Code("tiles\n    .AsParallel()\n    .Where(InRegion)\n    .Select(RenderTile)\n    .ToArray();"));
+        metrics.Margin = new Padding(0, 4, 0, 3);
+        codeAndResults.Controls.Add(metrics);
+        comparison.MaximumSize = new Size(265, 0);
+        comparison.Margin = new Padding(0, 2, 0, 3);
+        codeAndResults.Controls.Add(comparison);
+        sidebar.Controls.Add(codeAndResults, 0, 0);
+
+        renderDetails.Margin = new Padding(0, 8, 0, 0);
+        sidebar.Controls.Add(renderDetails, 0, 1);
         return sidebar;
     }
 
     private void ShowReference()
     {
         preview.ShowFrame(reference, null);
-        caption.Text = reference is null
-            ? "Choose a rendering mode to start."
-            : "Classroom reference render by Christophe Seux. The C# demo uses simplified geometry and lighting.";
+        renderDetails.Text = "";
         metrics.Text = "Ready to render";
     }
 
@@ -181,8 +192,10 @@ internal sealed class DemoWindow : Form
             graphics.Clear(Color.FromArgb(29, 42, 55));
         preview.ShowFrame(frame, settings);
         metrics.Text = $"{mode} · 0 / {tileCount} tiles";
-        caption.Text = $"{settings.Width} × {settings.Height} · {settings.TileSize}px tiles · " +
-            $"{settings.Samples} samples per pixel · {renderer.TriangleCount:N0} scene triangles";
+        var sampleUnit = settings.Samples == 1 ? "sample" : "samples";
+        renderDetails.Text = $"{settings.Width} × {settings.Height}\n px" +
+            $"{settings.TileSize} px tiles\n" +
+            $"{renderer.TriangleCount:N0} scene triangles";
 
         wallClock.Restart();
         refresh.Start();
@@ -222,7 +235,7 @@ internal sealed class DemoWindow : Form
         {
             if (!IsDisposed)
             {
-                caption.Text = exception.Message;
+                comparison.Text = exception.Message;
                 metrics.Text = "Rendering failed";
             }
         }
@@ -284,7 +297,7 @@ internal sealed class DemoWindow : Form
 
     private static Label Code(string text) =>
         new() { Text = text, AutoSize = true, Font = new Font("Consolas", 13),
-            ForeColor = Ink, Margin = new Padding(0, 5, 0, 19) };
+            ForeColor = Ink, Margin = new Padding(0, 4, 0, 8) };
 
     private static Button MakeButton(string text)
     {
