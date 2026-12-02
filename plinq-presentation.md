@@ -1,180 +1,149 @@
-# Parallel LINQ in C#: When Does Splitting the Work Help?
+# Parallel LINQ in C#: Rendering a 3D Scene Tile by Tile
 
-This is a spoken script for the 30-minute lecture. The first 15 minutes use demonstrations you can do yourself. The first audience prompt comes during the benchmark. Bracketed directions are for you. The benchmark section has a few blanks for your actual measurements.
+*[Speaker notes. The six segments total 30 minutes, including the visual walkthrough and benchmark reveal. Lead the first three segments without soliciting responses. The first audience prompt is a silent prediction. The opening uses a published Blender image. The C# example is a simplified CPU renderer. Fill in the benchmark results after measuring both versions.]*
 
-## 0–4 min · Would more people make this faster?
+## 0–4 min · Why is the frame still rendering?
 
-*[Start with the historical photo full-screen. Hold up a thick stack of envelopes or index cards. Set out three spots on the desk for the piles.]*
+*[Open on a partially revealed render of Christophe Seux’s *Classroom*. Show a small grid of completed and unfinished tiles. Reveal several tiles in quick succession, then leave one dark tile on screen for a beat.]*
 
-I’ve got a thousand envelopes to get through. I’m looking for the ones addressed to Vilnius. If this whole pile is mine, I start at the top and work my way down.
+Most of this frame is ready. The window, the floor, and the back wall have appeared. The render is still running because one region hasn’t finished. If we need a complete frame before we can review the shot, this last tile matters as much as the first one did.
 
-*[Check the first envelope yourself. Then divide the stack into three piles.]*
+Let’s use this image to think about how a renderer divides the work. We have a 3D scene, a camera, and an output image. We split that output image into rectangular tiles. For each tile, a renderer computes the colors of the pixels in that region using the same view of the scene. When a tile is done, its coordinates tell us where to place it.
 
-With three clerks, each of us can take a pile and start at the same time. For a stack this size, I’d take the help.
+*[Overlay the tile grid. Highlight two equal-sized tiles, one over the window and one over the furniture.]*
 
-*[Slide the piles aside. Hold up two envelopes. Start to set one aside for another clerk, then check both yourself.]*
+These rectangles contain the same number of pixels. In a ray tracer, they can still take different amounts of time. A ray that misses the scene might return a background color immediately. A ray that hits a surface may lead to more work to calculate lighting or reflections. The exact cost depends on the scene and renderer. Pixel count gives us the size of the output, but it’s only a rough guide to the work needed to produce it.
 
-Now there are only two. By the time I hand one over and explain what I’m looking for, I could have checked both. Same job, same rule. A much smaller pile changes my decision.
+For our simplified renderer, each tile can read the scene and calculate its own pixels independently. There are calculations within a tile that need to happen in sequence. Another tile can work through its calculations at the same time. That separation gives us a practical place to apply **data parallelism**.
 
-That’s the trade-off we’re going to look at today. Having more people lets us check more envelopes at once. It also gives us some extra work: dividing the pile, coordinating, and putting the results back together. The same thing can happen when a program spreads a calculation across several CPU cores.
+We’ll start with a sequential C# query that renders a set of tiles. Then we’ll use Parallel LINQ to run the same query across CPU cores and measure how much difference it makes. The question we’ll keep coming back to is the one the opening image raises: what determines when the *whole frame* is ready?
 
-There’s another reason the envelope example works. To check this envelope, I only need to look at *this envelope*. I can do that while somebody else checks theirs. I don’t need to know their result first. That’s what I mean today when I say the work is **independent**.
+*[Visual source. Use the published *Classroom* render by Christophe Seux, listed as CC0 on the official Blender demo page. Add the tile grid and reveal in your slide editor. Label the reveal as an illustration of tile completion. [Blender demo files](https://www.blender.org/download/demo-files/#cycles)]*
 
-In a minute I’ll make the equivalent of splitting that pile by adding one line of C#. Then I’ll put a stopwatch on two versions of the same job. First, here’s what the job looks like with just six cards.
+## 4–9 min · From a tile grid to a LINQ query
 
-*[Visual source: Library of Congress photograph of New York postal clerks, circa 1914–1915. [View the original photo](https://www.loc.gov/pictures/item/2014697413/)]*
+*[Show the grid beside a short table with three columns: tile ID, image coordinates, and dimensions. Highlight a rectangular region of interest and dim the tiles outside it. Then reveal the code.]*
 
-## 4–9 min · What does a LINQ query do?
-
-*[Lay out six cards numbered 1 through 6. Keep the code hidden for the first pass. Leave an empty row for the result.]*
-
-Here’s my input. I’m going to do two things to it. First, anything odd goes off the table.
-
-*[Slide 1, 3, and 5 away. Point to the surviving cards.]*
-
-Two, four, six. Now each of these cards is worth twice what it says.
-
-*[Place the result cards 4, 8, and 12 in the empty row. Reveal the code and point to each line as you explain it.]*
-
-Four, eight, twelve. Here’s what those moves look like in C#.
+Imagine we’re adjusting the lighting in one part of the frame. We can preview just that region by rendering the tiles that overlap it. If we want the complete frame, we make the region cover the whole image. Both cases use the same query.
 
 ```csharp
-var result = numbers
-    .Where(n => n % 2 == 0)
-    .Select(n => n * 2)
+var renderedTiles = tiles
+    .Where(tile => tile.Bounds.Intersects(region))
+    .Select(tile => RenderTile(scene, tile, settings))
     .ToArray();
 ```
 
-This is **LINQ**, short for *Language Integrated Query*. For today, think of it as a way to ask for a result from a collection. Our collection is called `numbers`, and it’s already in memory.
+This is LINQ, short for *Language Integrated Query*. In this example, it’s a way of describing work over a collection already in memory. We start with the tile descriptions and end with the rendered tiles.
 
-Read the code from top to bottom. `Where` asks, “Which items should I keep?” The `n` stands for the number we’re looking at. The percent sign gives the remainder after division. A remainder of zero when we divide by two means the number is even. So this line keeps two, four, and six.
+Read the three operations from top to bottom. `Where` keeps tiles whose bounds intersect the requested region. `Select` runs the renderer for each selected tile and returns its pixels along with its position. `ToArray()` collects all of the results in memory. The arrow introduces what we do with the current tile.
 
-`Select` asks, “What should each of the items I kept turn into?” Here the rule is `n * 2`. Each number turns into double its value.
+*[Follow a single tile from its highlighted row, through the render step, and back to the same position in the frame.]*
 
-Finally, `ToArray()` collects the results into an array, which you can picture as the row of result cards.
+For this tile, the renderer receives the scene, the tile bounds, and the render settings. In the simplified CPU ray tracer we’re using for the example, one rendering sample starts by tracing a ray from the camera into the scene to estimate a pixel’s color. With several samples we combine the color estimates. That calculation stays inside `RenderTile`. From the query’s point of view, it’s one function call per tile. The tile result carries its coordinates and the pixel buffer it computed.
 
-There’s one detail here that matters for our timing demo. `Where` and `Select` describe the work. If we stopped the code after `Select`, we’d have a query ready to run. When `ToArray()` asks for the results, the query actually goes through the numbers and produces them. So when we get to the stopwatch, we need to measure the part that asks for the results.
+The distinction between defining the query and running it matters. If I assign the expression through `Select` to a variable, I’ve described what should happen when the results are requested. At that point the tile rendering is still deferred. `ToArray()` asks for the outputs and runs the work. If we stop our stopwatch before that call, we haven’t measured the rendering.
 
-*[Point to cards 2 and 6.]*
+Notice what the interface tells us about correctness. Each call reads the same scene and settings, writes to its own buffer, and returns a result. It doesn’t need the array index where that result will eventually land. That’s what allows the next change to be so small.
 
-I can double six while the two card is still sitting there. Six becomes twelve either way. That little bit of independence is what lets me do the next trick.
+*[References. [Microsoft’s LINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/linq/) · [Introduction to PLINQ](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq)]*
 
-## 9–15 min · What changes with `AsParallel()`?
+## 9–15 min · Parallel execution and the last tile
 
-*[Show the sequential version first. Reveal the parallel version beside it, with `.AsParallel()` highlighted. Leave the rest of the code aligned so the change is easy to spot.]*
+*[Put the sequential and parallel queries side by side. Highlight only `.AsParallel()`. Then show a single-worker timeline and reveal three parallel worker lanes beneath it.]*
 
 ```csharp
-var sequential = numbers
-    .Where(n => n % 2 == 0)
-    .Select(n => n * 2)
-    .ToArray();
-
-var parallel = numbers.AsParallel()
-    .Where(n => n % 2 == 0)
-    .Select(n => n * 2)
+var renderedTiles = tiles.AsParallel()
+    .Where(tile => tile.Bounds.Intersects(region))
+    .Select(tile => RenderTile(scene, tile, settings))
     .ToArray();
 ```
 
-Here’s the change. I added `AsParallel()` to the collection before the rest of the query. That gives us **PLINQ**, or *Parallel LINQ*. The instructions are familiar. Keep the even numbers, double them, and collect the results. What can change is how .NET carries out those instructions.
+`AsParallel()` switches the following operations to their Parallel LINQ implementations. The input, filter, and tile renderer stay the same. PLINQ can partition the collection, have worker threads process the partitions across CPU cores, and collect their results. It decides how to execute the query and can take a sequential path for some query shapes.
 
-*[Move the cards into three lanes, with two cards in each lane.]*
+In the first timeline, one worker renders each tile in turn. Its finish time includes all of the tile work. In the second timeline, several workers are making progress over the same period. Once we ask for the complete array, what matters is when the last worker finishes and the results have been collected. The time it takes to divide the input and coordinate that work is part of the run too.
 
-Here’s one way to picture a parallel run. PLINQ splits the input into pieces, called **partitions**. Each worker can process a piece. The workers can run on different CPU cores, and their outputs come together in the final array.
+*[Show two schematic schedules using the same tiles, with two longer tasks visibly marked. Put both long tasks in one lane in the first schedule and distribute them across lanes in the second. Reveal a vertical line for the finish time of each schedule.]*
 
-Let’s walk through the lanes. The first worker gets one and two. It discards one and turns two into four. The second worker gets three and four, and produces eight. The third gets five and six, and produces twelve. Those calculations can overlap in time because each worker has what it needs to do its own work.
+Here are two ways to distribute the same six tiles across three workers. Two tiles take eight and seven time units. The other four take two each. Every lane gets two tiles. In the first schedule, the two expensive tiles land in the same lane, so the frame waits fifteen units for that worker. In the second schedule, we put one expensive tile and one short tile in each of two lanes. The longest lane now takes ten units. The image is the same, and the total tile work is the same. The finish time changes because the work is better balanced.
 
-*[Bring the three result cards into one row. Then reset them to the ends of their lanes so you can change the finish order.]*
+That’s the distinction between dividing the *input* evenly and dividing the *work* evenly. The diagram is deliberately simple. It illustrates how a long-running worker can determine the overall time, rather than describing exactly which worker PLINQ uses for a particular tile.
 
-The cards are a sketch of what could happen. We’re using three lanes so it’s easy to see the pieces. In the program, .NET handles how to divide the input and run the workers. PLINQ can also choose a sequential path for some query shapes.
+*[Bring back the partial frame. Highlight one tile that finishes early even though it appears late in the original tile list.]*
 
-Now think about what I did with my hands. I moved cards into lanes. Each lane applied the rule. Then I moved the results back into one row. Only the middle step was the work we originally wanted to do. The other steps helped us do that work in parallel, and they took time of their own.
+We’ve also separated two kinds of order. Tiles have a spatial order in the image. They finish in whatever order the work takes. Since each result knows its coordinates, we can assemble the image correctly even if the collection comes back in a different order. Later we’ll see when preserving the original traversal order is worth asking for explicitly.
 
-*[Move the result from lane three into the row first, then bring in lanes one and two. Leave 12, 4, 8 visible for a beat.]*
+For now, we’ve established that the renderer *can* do the work in parallel. The next question is whether the timing justifies it.
 
-This time the third lane finished first. There’s the twelve, right at the front. Same three values, different order. I’ll leave that row as it is and come back to it after the timings.
+*[Visual cue. Label these schedules “illustrative time” and keep them visually distinct from the measured benchmark charts. Draw the lanes as 8 + 7, 2 + 2, 2 + 2 in the first schedule and 8 + 2, 7 + 2, 2 + 2 in the second. The example leaves setup and collection outside the diagram’s finish-time calculation. [Microsoft’s guide to the factors that affect PLINQ speedup](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/understanding-speedup-in-plinq)]*
 
-*[Optional visual: Show the split-and-join portion of [A1’s fork–join diagram](https://commons.wikimedia.org/wiki/File:Fork_join.svg) alongside your card layout.]*
+## 15–23 min · Measuring when PLINQ helps
 
-## 15–23 min · When is PLINQ faster?
+*[Show two workload settings and keep the timing bars hidden. Use the same scene, resolution, tile grid, and region for both workload settings.]*
 
-*[Show the two workloads. Keep the timing bars hidden until after each prediction.]*
+The benchmark uses a small CPU ray tracer so we can control the amount of work. Both implementations use the same scene, resolution, tile size, and result format. Within each comparison, the sequential and parallel versions also use the same sampling settings. That way, each pair is doing the same rendering job.
 
-Let’s give the stopwatch something to decide. I’m going to compare ordinary LINQ and PLINQ twice. In each comparison, both versions get the same input and do the same calculation. I’ve timed the query through `ToArray()`, because that’s where we ask for the results. I ran both versions several times and took the middle time, so one unusually fast or slow run doesn’t decide the result.
+In the first comparison, we calculate one sample per pixel. In the second, we take several samples per pixel and average them. Each additional sample does more computation, but it doesn’t change the number of tiles we have to hand out or the size of the final pixel buffers. It’s a way to increase the work within each tile while holding the output size fixed.
 
-The first workload is the one you already know. Keep the even numbers and double them. Before I show you the bars, hands up if you think the parallel version wins. You can also just keep your prediction in mind.
+Before I show the timings, take a few seconds to decide where you’d expect PLINQ to make a bigger difference. Think about which costs grow with the number of samples and which costs are still there in both runs.
 
-*[Give the room a few seconds. Reveal the first pair of bars even if no hands go up.]*
+*[Pause briefly for silent predictions. Reveal the one-sample results.]*
 
-For this input, ordinary LINQ took **[cheap LINQ time]**, and PLINQ took **[cheap PLINQ time]**.
+Here’s the one-sample case. Sequential LINQ took **[one-sample LINQ median] ms**, and PLINQ took **[one-sample PLINQ median] ms**. Each bar is the median of several runs. The timer covers the query through `ToArray()`, including tile rendering and collecting the array. Putting those tiles into the final image is a separate step, so these numbers represent the time to produce the complete set of rendered tiles.
 
-*[Use the line that matches your result.]*
+*[Read whichever line matches the data.]*
 
-- **If PLINQ was slower:** “Here, multiplying each number was cheap enough that dividing up the work and collecting the results cost more than we saved.”
-- **If the times were close:** “Here, using several workers made little practical difference. On this machine, for this input, there wasn’t much to gain from changing the query.”
-- **If PLINQ was faster:** “Here, PLINQ did save time, even with a cheap calculation. Let’s see whether the second workload changes the size of that advantage.”
+- **If PLINQ was slower:** “At one sample per pixel, the work was small enough on this run that spreading it across workers cost more time overall.”
+- **If they were close:** “The medians are close. I’d look at the spread of the measured times before treating either version as the winner.”
+- **If PLINQ was faster:** “Even at one sample per pixel, this grid gave parallel execution enough useful work to reduce the elapsed time. The next result tells us how that changes when we do more work per tile.”
 
-Now let’s give each worker something more substantial to do. In the second workload, we take each input number and count how many primes there are up to that number. For example, up to ten there are four: two, three, five, and seven. Our demo does that count separately for every input.
+*[Reveal the multi-sample results. Use the printed values to compare the charts if each workload has a different axis range.]*
 
-The query still has the same basic structure. We changed what happens inside `Select`. And we still have independent work. The worker counting primes up to one number doesn’t need the answer from the worker counting up to another.
+With **[sample count] samples per pixel**, sequential LINQ took **[multi-sample LINQ median] ms**, and PLINQ took **[multi-sample PLINQ median] ms**. For a relative comparison, divide the sequential time by the parallel time. The speedup is **[one-sample speedup]** for the first setting and **[multi-sample speedup]** for the second. Above one means the parallel version finished sooner. A value near one means the timings were close.
 
-Keep your first prediction in mind. This time there’s more work inside each item. Let’s see whether that changes which version you’d pick.
+*[Choose a line that matches the actual comparison.]*
 
-*[Pause, then reveal the second pair of bars. Point out the input size and machine shown on the chart.]*
+- **If relative speedup increased:** “The parallel version improved relative to the sequential version as we added samples. That’s consistent with the workers spending more of their time rendering and a smaller share coordinating the work.”
+- **If relative speedup stayed similar or decreased:** “More samples didn’t produce a larger relative gain here. I’d inspect how long the individual tiles take and whether we’re keeping the available cores busy before changing another setting.”
 
-For the prime-counting workload, ordinary LINQ took **[prime LINQ time]**, and PLINQ took **[prime PLINQ time]**.
+*[Show the tile grid next to the chart, with the tile dimensions visible.]*
 
-*[Use the line that matches your result.]*
+A useful follow-up would be to hold the scene, resolution, and sample count fixed and change the tile size. Smaller tiles give us more pieces of work to distribute, which may help when some image regions are more expensive. They also mean more tile results and more operations to dispatch and collect. Larger tiles reduce how many pieces we have to manage, but a few expensive blocks of pixels can leave a worker busy after the others finish. I’d measure both on the scene I care about.
 
-- **If PLINQ was faster:** “In this run, there was enough calculation to do on each item that spreading it across cores saved time overall. We still paid for dividing up the work and collecting it. The workers saved more time than that cost.”
-- **If PLINQ was about the same or slower:** “Even with a heavier calculation, PLINQ didn’t give us a clear win in this run. To find out why, I’d change one thing, such as the input size, and measure again.”
+I’d also check that the versions produce the same image within each workload. The simple way to do that is to assemble each output by tile coordinates and compare the pixel buffers. If the renderer uses random sampling, I can derive the seed from the pixel and sample indices so the sampled rays don’t depend on which thread runs first. With that check in place, I can interpret the timing difference as a change in execution rather than a change in the image we asked for.
 
-*[Point to all four bars.]*
+*[Benchmark prep. Use a Release build and a single-threaded tile renderer inside both queries. Alternate sequential and parallel runs after warming both up. Prepare the scene and tile list before timing. Keep image assembly, validation, and disk output outside the timed interval. Record CPU, .NET version, dimensions, tile size, and sample counts. [Microsoft’s PLINQ measurement example](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/how-to-measure-plinq-query-performance)]*
 
-If I were choosing between these implementations for a real program, I’d use the timing from the workload the program actually runs. A result from my laptop tells me what happened with this input on this machine. A different input size or a different CPU could change the result.
+## 23–27 min · Ordering and shared state
 
-That’s also why adding four workers doesn’t automatically make a query four times as fast. Some of the total time goes into coordinating the work and putting the results together. And if one worker finishes early, it doesn’t make the longest piece finish any sooner. The chart gives us an answer for this particular comparison.
+*[Show four finished tiles in an order such as bottom-right, top-left, top-right, bottom-left. Then place them on the frame using their coordinates.]*
 
-*[Demo prep: Warm up both versions, measure several runs in a Release build, and check that each pair returns the same values regardless of order. Show the median times. [Microsoft’s PLINQ measurement example](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/how-to-measure-plinq-query-performance)]*
+Here are four tile results in one possible order. I can put each tile in the right place because its location travels with the pixels. For image assembly, I care which tile owns which region. I can accept the results in any order as long as every expected region is present.
 
-## 23–27 min · What can change besides speed?
-
-*[Point back to the row you left on the desk: 12, 4, 8. Place a small marker under the first card.]*
-
-Here’s the row I left on the desk. If I say “add them up,” I get twenty-four. If I say “give me the first result,” I get twelve. Earlier, the first card was four.
-
-The same three values are enough for the sum. If I need the first result *in source order*, the position is part of the answer.
-
-By default, PLINQ generally doesn’t guarantee that these results follow the order of the input. If the query needs to preserve that order, I can ask for it with `AsOrdered()`, immediately after `AsParallel()`.
+Now imagine I’m producing a diagnostic report that’s supposed to list tiles in the same row-by-row order as the input. If that ordering is part of the requirement, I can ask PLINQ to preserve it.
 
 ```csharp
-var ordered = numbers.AsParallel().AsOrdered()
-    .Where(n => n % 2 == 0)
-    .Select(n => n * 2)
+var orderedTiles = tiles.AsParallel().AsOrdered()
+    .Where(tile => tile.Bounds.Intersects(region))
+    .Select(tile => RenderTile(scene, tile, settings))
     .ToArray();
 ```
 
-The workers can still process the items in parallel. PLINQ does extra work to return the results in source order. Think of putting a position number on every card before handing it out. The workers can finish whenever they finish. We use those positions when we put the cards back in a row.
+`AsOrdered()` constrains the order in which the query produces results. Workers can still render at the same time. Preserving order can add overhead, so it belongs in the benchmark if the application needs it. In this example, the image can be assembled by coordinates and the diagnostic report can choose its own ordering.
 
-There’s one other place where the envelope analogy helps. Imagine that instead of keeping their own results, all three workers are told to write each result into the next blank spot on a single sheet. Two workers might both see the same blank spot and try to write there at the same time.
+Ordering is one concern. Shared mutable state is another. Suppose I change the code so that each call to `RenderTile` adds its output to the same ordinary `List`. Now multiple worker threads can try to update the same list at once. Keeping the scene read-only and returning a private pixel buffer from each call avoids that shared update. PLINQ collects the results, and the next step places them into the frame.
 
-In code, you can get a similar problem if every worker tries to add to the same ordinary list. Our `Select` avoids it by calculating a value for its own number and returning it. PLINQ then handles collecting the results. When you look at a query you might parallelize, ask whether each item can be processed on its own or whether the code also changes something the workers share.
+That separation makes the rendering function easier to reason about. I can run a tile on its own with the same inputs and get the same pixels as I would when rendering the full frame. The worker that gets the tile and the order in which it finishes are execution details.
 
-*[Technical references: [Order preservation in PLINQ](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/order-preservation-in-plinq) and [pitfalls to avoid with PLINQ](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/potential-pitfalls-with-plinq).]*
+*[References. [Order preservation in PLINQ](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/order-preservation-in-plinq) · [Common PLINQ pitfalls](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/potential-pitfalls-with-plinq)]*
 
-## 27–30 min · Close with a choice
+## 27–30 min · From one frame back to the course
 
-*[Show two options side by side. On the left, ten numbered cards. On the right, a grid of simulation inputs.]*
+*[Return to the opening frame. Fill in the last tile, then show the completed image beside the two benchmark results.]*
 
-I’ll leave you with two jobs. Job one is to double ten numbers. Job two is to run a computationally expensive simulation on thousands of different inputs, where each simulation can run independently. Pick the one you’d try with PLINQ first.
+At the start, one missing tile kept the frame from being complete. We’ve now seen how to think about that delay. Tiles give us independent work, but the time to produce the full set depends on how that work is distributed and what we pay to organize and collect it.
 
-*[Pause for a silent choice, then highlight the simulation grid.]*
+This is data parallelism on one machine. We apply the same renderer to different pieces of an image using multiple CPU cores. A render farm can use a related decomposition across machines. At that point we also have to decide how to distribute scene data, transfer results, and handle work when a machine fails. PLINQ covers the local query we’ve been looking at today.
 
-I’d try the simulations. Each input gives a worker a substantial piece of work, and the worker can do it independently. With ten quick multiplications, there’s very little work to divide in the first place. I’d still measure the simulations before deciding which version to use.
+If I were using PLINQ for a different problem, I’d look for the same three things. First, identify an independent unit of work. Second, define what it means for the parallel result to match the sequential one. Third, measure the complete operation with representative inputs. For our renderer, those answers were a tile, an image reconstructed by coordinates, and the time to produce the full set of tile buffers.
 
-This is an example of **data parallelism**. We apply the same operation to different pieces of data at the same time. In the context of this course, PLINQ is an example of doing that across CPU cores on a single machine.
-
-*[Hold up the two envelopes again, then lift the larger stack.]*
-
-So when you see `AsParallel()`, think back to these piles. Can the items be handled independently? Is there enough work to make splitting the pile worthwhile? And do the results need to come back in a particular order?
-
-Those questions tell you where to try PLINQ. The stopwatch tells you whether it helped.
+The change in the code was one call to `AsParallel()`. The design decision was choosing what to parallelize. The benchmark tells us whether that decision saved time on the workload we actually care about.
