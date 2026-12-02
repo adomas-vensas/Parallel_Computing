@@ -9,6 +9,8 @@ This Windows demo renders geometry exported from Christophe Seux’s *Classroom*
 3. Select **Run PLINQ** with the same sample count. The window shows the elapsed times and a fingerprint for the final pixel buffer. The command-line benchmark checks the two buffers pixel by pixel.
 4. Reveal the separate benchmark chart when the speech calls for measured performance. The preview timings include progress reporting and are useful for the live comparison.
 
+Use **Stop / reset** at any time during a run to cancel it and return to the reference frame. After a run, the same button clears the results and resets the preview.
+
 ```powershell
 dotnet run --project .\RenderDemo.csproj -c Release
 ```

@@ -31,30 +31,32 @@ internal sealed class Renderer(Scene scene)
     }
 
     public RenderResult Render(Tile[] tiles, RenderSettings settings, bool parallel,
-        Action<TileResult>? progress = null, Rectangle? region = null)
+        Action<TileResult>? progress = null, Rectangle? region = null,
+        CancellationToken cancellationToken = default)
     {
         var renderRegion = region ?? new Rectangle(0, 0, settings.Width, settings.Height);
         bool InRegion(Tile tile) => tile.Bounds.IntersectsWith(renderRegion);
 
         TileResult RenderTile(Tile tile)
         {
-            var result = RenderPixels(tile, settings);
+            var result = RenderPixels(tile, settings, cancellationToken);
             progress?.Invoke(result);
             return result;
         }
 
         var timer = Stopwatch.StartNew();
         var results = parallel
-            ? tiles.AsParallel().Where(InRegion).Select(RenderTile).ToArray()
+            ? tiles.AsParallel().WithCancellation(cancellationToken).Where(InRegion).Select(RenderTile).ToArray()
             : tiles.Where(InRegion).Select(RenderTile).ToArray();
         return new RenderResult(results, timer.Elapsed);
     }
 
-    private TileResult RenderPixels(Tile tile, RenderSettings settings)
+    private TileResult RenderPixels(Tile tile, RenderSettings settings, CancellationToken cancellationToken)
     {
         var pixels = new int[tile.Width * tile.Height];
         for (var row = 0; row < tile.Height; row++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             for (var column = 0; column < tile.Width; column++)
             {
                 var x = tile.X + column;

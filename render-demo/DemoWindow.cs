@@ -19,6 +19,7 @@ internal sealed class DemoWindow : Form
     private readonly Preview preview = new() { Dock = DockStyle.Fill };
     private readonly Button sequential = MakeButton("Run sequential", false);
     private readonly Button parallel = MakeButton("Run PLINQ", true);
+    private readonly Button stopReset = MakeButton("Stop / reset", false);
     private readonly Button showReference = MakeButton("Reference frame", false);
     private readonly Label caption = MakeLabel("", 11, Muted);
     private readonly Label metrics = MakeLabel("", 14, Accent);
@@ -29,6 +30,7 @@ internal sealed class DemoWindow : Form
     private readonly HashSet<int> workers = [];
     private readonly Stopwatch wallClock = new();
     private Bitmap? frame;
+    private CancellationTokenSource? activeRender;
     private int tileCount;
     private int displayed;
     private string mode = "";
@@ -63,7 +65,7 @@ internal sealed class DemoWindow : Form
 
         var toolbar = Flow();
         root.Controls.Add(toolbar, 0, 1);
-        toolbar.Controls.AddRange([sequential, parallel, showReference]);
+        toolbar.Controls.AddRange([sequential, parallel, stopReset, showReference]);
         toolbar.Controls.Add(MakeLabel("Samples per pixel", 11, Muted));
         samples.Value = RenderSettings.Full.Samples;
         samples.Margin = new Padding(4, 7, 0, 0);
@@ -80,8 +82,11 @@ internal sealed class DemoWindow : Form
         refresh.Tick += (_, _) => ShowProgress();
         sequential.Click += async (_, _) => await RunAsync(useParallel: false);
         parallel.Click += async (_, _) => await RunAsync(useParallel: true);
+        stopReset.Click += (_, _) => StopOrReset();
+        stopReset.Enabled = false;
         showReference.Click += (_, _) => ShowReference();
         showReference.Enabled = reference is not null;
+        FormClosing += (_, _) => activeRender?.Cancel();
         FormClosed += (_, _) =>
         {
             refresh.Dispose();
@@ -116,6 +121,23 @@ internal sealed class DemoWindow : Form
         metrics.Text = "Ready to render";
     }
 
+    private void StopOrReset()
+    {
+        activeRender?.Cancel();
+        refresh.Stop();
+        wallClock.Stop();
+        completed.Clear();
+        sequentialResult = null;
+        parallelResult = null;
+        comparison.Text = "";
+        ShowReference();
+        frame?.Dispose();
+        frame = null;
+        stopReset.Enabled = false;
+        if (activeRender is not null)
+            metrics.Text = "Stopping render…";
+    }
+
     private async Task RunAsync(bool useParallel)
     {
         var settings = RenderSettings.Full with { Samples = (int)samples.Value };
@@ -134,6 +156,7 @@ internal sealed class DemoWindow : Form
         workers.Clear();
         completed.Clear();
         sequential.Enabled = parallel.Enabled = showReference.Enabled = samples.Enabled = false;
+        stopReset.Enabled = true;
 
         frame?.Dispose();
         frame = new Bitmap(settings.Width, settings.Height, PixelFormat.Format32bppArgb);
@@ -146,9 +169,15 @@ internal sealed class DemoWindow : Form
 
         wallClock.Restart();
         refresh.Start();
+        using var renderCancellation = new CancellationTokenSource();
+        activeRender = renderCancellation;
         try
         {
-            var result = await Task.Run(() => renderer.Render(tiles, settings, useParallel, completed.Enqueue));
+            var token = renderCancellation.Token;
+            var result = await Task.Run(
+                () => renderer.Render(tiles, settings, useParallel, completed.Enqueue, cancellationToken: token),
+                token);
+            token.ThrowIfCancellationRequested();
             if (IsDisposed)
                 return;
             refresh.Stop();
@@ -167,6 +196,11 @@ internal sealed class DemoWindow : Form
                     $"PLINQ         {concurrent.Elapsed.TotalSeconds:F2} s\n{match} · {hash}";
             }
         }
+        catch (OperationCanceledException) when (renderCancellation.IsCancellationRequested)
+        {
+            if (!IsDisposed)
+                metrics.Text = "Ready to render";
+        }
         catch (Exception exception)
         {
             if (!IsDisposed)
@@ -177,12 +211,14 @@ internal sealed class DemoWindow : Form
         }
         finally
         {
+            activeRender = null;
             if (!IsDisposed)
             {
                 refresh.Stop();
                 wallClock.Stop();
                 sequential.Enabled = parallel.Enabled = samples.Enabled = true;
                 showReference.Enabled = reference is not null;
+                stopReset.Enabled = frame is not null;
             }
         }
     }
