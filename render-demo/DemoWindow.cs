@@ -10,6 +10,7 @@ internal sealed class DemoWindow : Form
 {
     private static readonly Color Canvas = Color.FromArgb(16, 22, 30);
     private static readonly Color Panel = Color.FromArgb(23, 31, 42);
+    private static readonly Color DisabledButton = Color.FromArgb(42, 46, 52);
     private static readonly Color Ink = Color.FromArgb(234, 239, 248);
     private static readonly Color Muted = Color.FromArgb(162, 175, 193);
     private static readonly Color Accent = Color.FromArgb(111, 226, 205);
@@ -17,10 +18,11 @@ internal sealed class DemoWindow : Form
     private readonly Renderer renderer;
     private readonly Bitmap? reference;
     private readonly Preview preview = new() { Dock = DockStyle.Fill };
-    private readonly Button sequential = MakeButton("Run sequential", false);
-    private readonly Button parallel = MakeButton("Run PLINQ", true);
-    private readonly Button stopReset = MakeButton("Stop / reset", false);
-    private readonly Button showReference = MakeButton("Reference frame", false);
+    private readonly Button sequential = MakeButton("Run sequential");
+    private readonly Button parallel = MakeButton("Run PLINQ");
+    private readonly Button stopReset = MakeButton("Reset");
+    private readonly Button showReference = MakeButton("Reference frame");
+    private readonly Font stopButtonBold = new("Segoe UI", 10, FontStyle.Bold);
     private readonly Label caption = MakeLabel("", 11, Muted);
     private readonly Label metrics = MakeLabel("", 14, Accent);
     private readonly Label comparison = MakeLabel("", 11, Muted);
@@ -63,13 +65,28 @@ internal sealed class DemoWindow : Form
         Controls.Add(root);
         root.Controls.Add(MakeLabel("Rendering a 3D scene, tile by tile", 24, Ink), 0, 0);
 
-        var toolbar = Flow();
+        var toolbar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty
+        };
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         root.Controls.Add(toolbar, 0, 1);
-        toolbar.Controls.AddRange([sequential, parallel, stopReset, showReference]);
-        toolbar.Controls.Add(MakeLabel("Samples per pixel", 11, Muted));
+
+        var runControls = Flow();
+        toolbar.Controls.Add(runControls, 0, 0);
+        runControls.Controls.AddRange([sequential, parallel]);
+        runControls.Controls.Add(MakeLabel("Samples per pixel", 11, Muted));
         samples.Value = RenderSettings.Full.Samples;
         samples.Margin = new Padding(4, 7, 0, 0);
-        toolbar.Controls.Add(samples);
+        runControls.Controls.Add(samples);
+
+        var previewControls = Flow();
+        previewControls.AutoSize = true;
+        previewControls.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        showReference.Margin = new Padding(0, 2, 0, 8);
+        previewControls.Controls.AddRange([stopReset, showReference]);
+        toolbar.Controls.Add(previewControls, 1, 0);
 
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -83,15 +100,16 @@ internal sealed class DemoWindow : Form
         sequential.Click += async (_, _) => await RunAsync(useParallel: false);
         parallel.Click += async (_, _) => await RunAsync(useParallel: true);
         stopReset.Click += (_, _) => StopOrReset();
-        stopReset.Enabled = false;
+        stopReset.EnabledChanged += (_, _) => stopReset.Font = stopReset.Enabled ? stopButtonBold : Font;
         showReference.Click += (_, _) => ShowReference();
-        showReference.Enabled = reference is not null;
+        SetRenderControls(running: false);
         FormClosing += (_, _) => activeRender?.Cancel();
         FormClosed += (_, _) =>
         {
             refresh.Dispose();
             frame?.Dispose();
             reference?.Dispose();
+            stopButtonBold.Dispose();
         };
         ShowReference();
     }
@@ -155,8 +173,7 @@ internal sealed class DemoWindow : Form
         mode = useParallel ? "PLINQ" : "Sequential";
         workers.Clear();
         completed.Clear();
-        sequential.Enabled = parallel.Enabled = showReference.Enabled = samples.Enabled = false;
-        stopReset.Enabled = true;
+        SetRenderControls(running: true);
 
         frame?.Dispose();
         frame = new Bitmap(settings.Width, settings.Height, PixelFormat.Format32bppArgb);
@@ -216,9 +233,7 @@ internal sealed class DemoWindow : Form
             {
                 refresh.Stop();
                 wallClock.Stop();
-                sequential.Enabled = parallel.Enabled = samples.Enabled = true;
-                showReference.Enabled = reference is not null;
-                stopReset.Enabled = frame is not null;
+                SetRenderControls(running: false);
             }
         }
     }
@@ -256,6 +271,13 @@ internal sealed class DemoWindow : Form
     private static FlowLayoutPanel Flow() =>
         new() { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
 
+    private void SetRenderControls(bool running)
+    {
+        sequential.Enabled = parallel.Enabled = samples.Enabled = !running;
+        showReference.Enabled = !running && reference is not null;
+        stopReset.Enabled = running;
+    }
+
     private static Label MakeLabel(string text, int size, Color color) =>
         new() { Text = text, AutoSize = true, Font = new Font("Segoe UI", size), ForeColor = color,
             Margin = new Padding(0, 6, 12, 6) };
@@ -264,17 +286,37 @@ internal sealed class DemoWindow : Form
         new() { Text = text, AutoSize = true, Font = new Font("Consolas", 13),
             ForeColor = Ink, Margin = new Padding(0, 5, 0, 19) };
 
-    private static Button MakeButton(string text, bool emphasized)
+    private static Button MakeButton(string text)
     {
-        var button = new Button
+        var button = new ToolbarButton
         {
             Text = text, Size = new Size(152, 37), FlatStyle = FlatStyle.Flat,
-            BackColor = emphasized ? Accent : Panel, ForeColor = emphasized ? Canvas : Ink,
+            BackColor = Panel, ForeColor = Color.White, UseVisualStyleBackColor = false,
             Margin = new Padding(0, 2, 12, 8)
         };
-        button.FlatAppearance.BorderSize = emphasized ? 0 : 1;
         button.FlatAppearance.BorderColor = Color.FromArgb(64, 82, 103);
+        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(31, 42, 56);
+        button.FlatAppearance.MouseDownBackColor = Color.FromArgb(36, 49, 65);
+        button.EnabledChanged += (_, _) => button.BackColor = button.Enabled ? Panel : DisabledButton;
         return button;
+    }
+
+    private sealed class ToolbarButton : Button
+    {
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Enabled)
+            {
+                base.OnPaint(e);
+                return;
+            }
+
+            e.Graphics.Clear(BackColor);
+            using var border = new Pen(FlatAppearance.BorderColor);
+            e.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
     }
 
     private sealed class Preview : Control
