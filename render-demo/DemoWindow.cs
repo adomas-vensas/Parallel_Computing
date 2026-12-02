@@ -56,13 +56,11 @@ internal sealed class DemoWindow : Form
 
         var root = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, Padding = new Padding(24, 16, 24, 16), ColumnCount = 1, RowCount = 3
+            Dock = DockStyle.Fill, Padding = new Padding(24, 16, 24, 16), ColumnCount = 1, RowCount = 2
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 55));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(root);
-        root.Controls.Add(MakeLabel("Rendering a 3D scene, tile by tile", 24, Ink), 0, 0);
 
         var toolbar = new TableLayoutPanel
         {
@@ -70,7 +68,7 @@ internal sealed class DemoWindow : Form
         };
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        root.Controls.Add(toolbar, 0, 1);
+        root.Controls.Add(toolbar, 0, 0);
 
         var runControls = Flow();
         toolbar.Controls.Add(runControls, 0, 0);
@@ -92,7 +90,7 @@ internal sealed class DemoWindow : Form
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 325));
         body.Controls.Add(preview, 0, 0);
         body.Controls.Add(Sidebar(), 1, 0);
-        root.Controls.Add(body, 0, 2);
+        root.Controls.Add(body, 0, 1);
 
         refresh.Tick += (_, _) => ShowProgress();
         sequential.Click += async (_, _) => await RunAsync(useParallel: false);
