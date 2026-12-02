@@ -1,6 +1,6 @@
 # Parallel LINQ in C#: Rendering a 3D Scene Tile by Tile
 
-*[Speaker notes. The six segments total 30 minutes, including the visual walkthrough and benchmark reveal. Lead the first three segments without soliciting responses. The first audience prompt is a silent prediction. The opening uses a published Blender image. The C# example is a simplified CPU renderer. Fill in the benchmark results after measuring both versions.]*
+*[Speaker notes. The six segments total 30 minutes, including the visual walkthrough and benchmark reveal. Lead the first three segments without soliciting responses. The first audience prompt is a silent prediction. The opening uses a published Blender image. The C# example is a simplified CPU renderer. The script uses benchmark results measured on the demo machine. Re-run the benchmark and update the figures if you present on a different machine.]*
 
 ## 0–4 min · Why is the frame still rendering?
 
@@ -28,14 +28,14 @@ Imagine we’re adjusting the lighting in one part of the frame. We can preview 
 
 ```csharp
 var renderedTiles = tiles
-    .Where(tile => tile.Bounds.Intersects(region))
-    .Select(tile => RenderTile(scene, tile, settings))
+    .Where(InRegion)
+    .Select(RenderTile)
     .ToArray();
 ```
 
 This is LINQ, short for *Language Integrated Query*. In this example, it’s a way of describing work over a collection already in memory. We start with the tile descriptions and end with the rendered tiles.
 
-Read the three operations from top to bottom. `Where` keeps tiles whose bounds intersect the requested region. `Select` runs the renderer for each selected tile and returns its pixels along with its position. `ToArray()` collects all of the results in memory. The arrow introduces what we do with the current tile.
+Read the three operations from top to bottom. `Where` keeps tiles whose bounds intersect the requested region. `Select` runs the renderer for each selected tile and returns its pixels along with its position. `ToArray()` collects all of the results in memory. `InRegion` and `RenderTile` are the two functions the query applies to each tile.
 
 *[Follow a single tile from its highlighted row, through the render step, and back to the same position in the frame.]*
 
@@ -53,8 +53,8 @@ Notice what the interface tells us about correctness. Each call reads the same s
 
 ```csharp
 var renderedTiles = tiles.AsParallel()
-    .Where(tile => tile.Bounds.Intersects(region))
-    .Select(tile => RenderTile(scene, tile, settings))
+    .Where(InRegion)
+    .Select(RenderTile)
     .ToArray();
 ```
 
@@ -86,30 +86,23 @@ In the first comparison, we calculate one sample per pixel. In the second, we ta
 
 Before I show the timings, take a few seconds to decide where you’d expect PLINQ to make a bigger difference. Think about which costs grow with the number of samples and which costs are still there in both runs.
 
-*[Pause briefly for silent predictions. Reveal the one-sample results.]*
+*[Pause briefly for silent predictions. Open the Classroom demo with `render-demo/Run Demo.cmd` before the talk. During the talk, switch to its window, leave the sample count at 10, and click **Run sequential**. Then click **Run PLINQ** without changing the settings. Point to the current tile outline and worker count while tiles are coming in.]*
 
-Here’s the one-sample case. Sequential LINQ took **[one-sample LINQ median] ms**, and PLINQ took **[one-sample PLINQ median] ms**. Each bar is the median of several runs. The timer covers the query through `ToArray()`, including tile rendering and collecting the array. Putting those tiles into the final image is a separate step, so these numbers represent the time to produce the complete set of rendered tiles.
+I’m using ten samples for the live run so we can actually see the completions. In the first run, one worker renders the tiles. In the second, the highlighted tile can jump around the image because different workers are finishing their tiles at different times. Both runs call the same rendering function. At the end, we can check the image fingerprint in the panel.
 
-*[Read whichever line matches the data.]*
+*[Reveal the [benchmark chart](render-demo/benchmark.png). Point to the one-sample panel first.]*
 
-- **If PLINQ was slower:** “At one sample per pixel, the work was small enough on this run that spreading it across workers cost more time overall.”
-- **If they were close:** “The medians are close. I’d look at the spread of the measured times before treating either version as the winner.”
-- **If PLINQ was faster:** “Even at one sample per pixel, this grid gave parallel execution enough useful work to reduce the elapsed time. The next result tells us how that changes when we do more work per tile.”
+Now let’s look at repeated timings with the preview updates turned off. At one sample per pixel, sequential LINQ took **1.50 seconds**, and PLINQ took **0.38 seconds**. Each bar is the median of three runs. The timer covers the query through `ToArray()`, including tile rendering and collecting the array. Putting those tiles into the final image is a separate step, so these numbers represent the time to produce the complete set of rendered tiles.
 
-*[Reveal the multi-sample results. Use the printed values to compare the charts if each workload has a different axis range.]*
+*[Point to the ten-sample panel. Note the different horizontal scales and use the printed times for the comparison.]*
 
-With **[sample count] samples per pixel**, sequential LINQ took **[multi-sample LINQ median] ms**, and PLINQ took **[multi-sample PLINQ median] ms**. For a relative comparison, divide the sequential time by the parallel time. The speedup is **[one-sample speedup]** for the first setting and **[multi-sample speedup]** for the second. Above one means the parallel version finished sooner. A value near one means the timings were close.
-
-*[Choose a line that matches the actual comparison.]*
-
-- **If relative speedup increased:** “The parallel version improved relative to the sequential version as we added samples. That’s consistent with the workers spending more of their time rendering and a smaller share coordinating the work.”
-- **If relative speedup stayed similar or decreased:** “More samples didn’t produce a larger relative gain here. I’d inspect how long the individual tiles take and whether we’re keeping the available cores busy before changing another setting.”
+At ten samples per pixel, sequential LINQ took **13.05 seconds**, and PLINQ took **2.53 seconds**. Dividing the sequential time by the parallel time gives a speedup of **3.95 times** for the first setting and **5.15 times** for the second. The parallel version improved relative to the sequential version as we added samples. That’s consistent with the workers spending more of their time rendering and a smaller share coordinating the work.
 
 *[Show the tile grid next to the chart, with the tile dimensions visible.]*
 
 A useful follow-up would be to hold the scene, resolution, and sample count fixed and change the tile size. Smaller tiles give us more pieces of work to distribute, which may help when some image regions are more expensive. They also mean more tile results and more operations to dispatch and collect. Larger tiles reduce how many pieces we have to manage, but a few expensive blocks of pixels can leave a worker busy after the others finish. I’d measure both on the scene I care about.
 
-I’d also check that the versions produce the same image within each workload. The simple way to do that is to assemble each output by tile coordinates and compare the pixel buffers. If the renderer uses random sampling, I can derive the seed from the pixel and sample indices so the sampled rays don’t depend on which thread runs first. With that check in place, I can interpret the timing difference as a change in execution rather than a change in the image we asked for.
+We assembled each output by tile coordinates and compared every pixel after the timer stopped. The renderer seeds its sample sequence from the pixel position, so it traces the same sample rays regardless of which thread runs the tile. The two versions agreed pixel for pixel in both workloads. The measured difference was in how they executed the work.
 
 *[Benchmark prep. Use a Release build and a single-threaded tile renderer inside both queries. Alternate sequential and parallel runs after warming both up. Prepare the scene and tile list before timing. Keep image assembly, validation, and disk output outside the timed interval. Record CPU, .NET version, dimensions, tile size, and sample counts. [Microsoft’s PLINQ measurement example](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/how-to-measure-plinq-query-performance)]*
 
@@ -123,8 +116,8 @@ Now imagine I’m producing a diagnostic report that’s supposed to list tiles 
 
 ```csharp
 var orderedTiles = tiles.AsParallel().AsOrdered()
-    .Where(tile => tile.Bounds.Intersects(region))
-    .Select(tile => RenderTile(scene, tile, settings))
+    .Where(InRegion)
+    .Select(RenderTile)
     .ToArray();
 ```
 
