@@ -153,6 +153,8 @@ At the start, one missing tile kept the frame from being complete.
 
 *[Advance to [20 · Completed frame and results](presentation_images/plinq-20-completed-frame-and-results.png). Leave it up through the close.]*
 
+So, should you use PLINQ for image rendering? For a CPU renderer like this one, I’d try it. The tiles are independent, and at ten samples per pixel the parallel version was about five times as fast on this machine, with identical output. If I were using an existing renderer (e.g. Blender’s Cycles can render on a compatible NVIDIA GPU using OptiX), I’d start with its built-in controls. For your own renderer, the way to decide is to measure it on the scenes you actually render.
+
 We’ve now seen how to think about that delay. Tiles give us independent work, but the time to produce the full set depends on how that work is distributed and what we pay to organize and collect it.
 
 This is data parallelism on one machine. We apply the same renderer to different pieces of an image using multiple CPU cores. A render farm can use a related decomposition across machines. At that point we also have to decide how to distribute scene data, transfer results, and handle work when a machine fails. PLINQ covers the local query we’ve been looking at today.
