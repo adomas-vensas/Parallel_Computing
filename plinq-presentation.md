@@ -16,10 +16,6 @@ The renderer takes a 3D scene and splits the output image into tiles. It works o
 
 Here’s how I write that in C#. `Where` picks the tiles I want to render. `Select` calls the rendering function for each tile. `ToArray()` runs the query and gives me the results. With regular LINQ, this query renders the tiles one at a time.
 
-I’ll start by adding `AsParallel()` and showing what happens when we run the same query. Then I’ll show how to limit the number of tasks, stop a render, and control which tiles we get back and when they arrive.
-
-*[Visual source. The opening overlays illustrate tile completion on Christophe Seux’s published Classroom frame. [Blender demo files](https://www.blender.org/download/demo-files/#cycles)]*
-
 ## 3–8 min · What happens when a PLINQ query runs?
 
 *[Show [08 · Sequential LINQ and PLINQ](presentation_images/plinq-08-sequential-vs-plinq.png). Point to `AsParallel()`, then to the unchanged filter and render calls.]*
@@ -203,4 +199,4 @@ All of these examples are data parallelism on one machine. Splitting a render ac
 | Can only part of the pipeline be parallel? | Use `AsSequential()` before downstream operations that should be executed by a single consumer, such as a diagnostic report writer. Add an ordering requirement separately if the report needs source order. |
 | Does `AsParallel()` guarantee parallel execution? | The default strategy can run some query shapes sequentially. `WithExecutionMode(ParallelExecutionMode.ForceParallelism)` requests a parallel strategy. Measure it on a query where the choice makes a difference. |
 
-*[Backup visuals. [04 · Equal-sized tiles](presentation_images/plinq-04-tile-comparison.png) and [07 · Follow one tile](presentation_images/plinq-07-follow-one-tile.png) explain the rendering workload. [06 · Sequential LINQ query](presentation_images/plinq-06-linq-query.png) gives a larger view of the baseline code. [12 · An early-finishing tile](presentation_images/plinq-12-early-finishing-tile.png) reinforces the distinction between input and completion order. [13 · Workloads before timing](presentation_images/plinq-13-workloads-before-timing.png) shows what changes between the benchmark runs. [15 · Tile size and benchmark](presentation_images/plinq-15-tile-size-and-benchmark.png) supports a follow-up discussion about granularity. [Microsoft’s PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq)]*
+*[Backup visuals. [04 · Equal-sized tiles](presentation_images/plinq-04-tile-comparison.png) illustrates why tile sizes can match even when their workloads differ. [12 · An early-finishing tile](presentation_images/plinq-12-early-finishing-tile.png) reinforces the distinction between input and completion order. [13 · Workloads before timing](presentation_images/plinq-13-workloads-before-timing.png) shows what changes between the benchmark runs. [15 · Tile size and benchmark](presentation_images/plinq-15-tile-size-and-benchmark.png) supports a follow-up discussion about granularity. [Microsoft’s PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq)]*
