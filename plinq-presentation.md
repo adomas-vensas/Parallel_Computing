@@ -40,7 +40,7 @@ Here’s what one worker does. `Where` checks if a tile is in the region. If it 
 
 ## 8–15 min · Control how much work runs, and stop it
 
-*[Switch to the Classroom app. Leave the sample count at 10. Point to the queries in the sidebar and click **Run sequential**.]*
+*[Show [10 · DEMO](presentation_images/plinq-10-demo.png), then switch to the Classroom app. Leave the sample count at 10. Point to the queries in the sidebar and click **Run sequential**.]*
 
 Let’s run the two queries. They render the same tiles at the same settings. In this first run the worker count stays at one. As new tiles arrive, the window can still update because the query itself is running in the background. Moving that query off the UI thread keeps the window responsive. It still leaves the sequential query with one thread rendering tiles.
 
@@ -50,7 +50,7 @@ Now there are several workers contributing tile results to the same image. We’
 
 Suppose this is an editor, and the user wants to keep working while the preview renders. I might choose to limit the amount of parallel work this query can do so that the rest of the application has room to run. The query has an option for that.
 
-*[Show [21 · Execution controls](presentation_images/plinq-21-execution-controls.png). In the app, set **Task cap** to **2** and click **Run PLINQ** without changing the sample count. Compare the capped run with the default run in the sidebar.]*
+*[Show [21 · Execution controls](presentation_images/plinq-21-execution-controls.png). Flash [10 · DEMO](presentation_images/plinq-10-demo.png) as you switch back to the app. Set **Task cap** to **2** and click **Run PLINQ** without changing the sample count. Compare the capped run with the default run in the sidebar.]*
 
 ```csharp
 var limited = tiles.AsParallel()
@@ -90,7 +90,7 @@ Four results arrive here. The bottom-right tile arrives first. I can put it in t
 
 Now change the request. I want a fixed preview containing the first **twelve tiles** in the input’s row-by-row order. Take a moment to decide whether `Take(12)` gives me that same region by itself after `AsParallel()`.
 
-*[Pause for a silent prediction, then show [22 · Any twelve and the first twelve](presentation_images/plinq-22-ordered-prefix.png). In **Ordering**, run **Any 12 tiles** and then **First 12 tiles**. Compare the tiles on screen and the received IDs. Use [18 · Preserve input order](presentation_images/plinq-18-asordered-query.png) if needed.]*
+*[Pause for a silent prediction, then show [22 · Any twelve and the first twelve](presentation_images/plinq-22-ordered-prefix.png). Show [10 · DEMO](presentation_images/plinq-10-demo.png), switch to **Ordering**, and run **Any 12 tiles** and then **First 12 tiles**. Compare the tiles on screen and the received IDs. Use [18 · Preserve input order](presentation_images/plinq-18-asordered-query.png) if needed.]*
 
 ```csharp
 var anyPreview = tiles.AsParallel()
@@ -119,7 +119,7 @@ There are three useful orders here. The tiles have an **input order** in the lis
 
 ## 20–24 min · Decide when the preview gets its first result
 
-*[Show [23 · Preview delivery](presentation_images/plinq-23-preview-delivery.png). Trace the three events across the top. In the app, select **Preview delivery**, run **Incremental preview**, then **Fully buffered** with the same samples. Point to the first and last tile times.]*
+*[Show [23 · Preview delivery](presentation_images/plinq-23-preview-delivery.png). Trace the three events across the top. Show [10 · DEMO](presentation_images/plinq-10-demo.png), then select **Preview delivery** in the app, run **Incremental preview**, then **Fully buffered** with the same samples. Point to the first and last tile times.]*
 
 Here’s a different question about previews. How long do I have to wait before I can see the first tile? The time when the worker finishes a tile is one event. The time when the query hands that tile to my consumer is another. Painting it in the window is a third. In Execution the preview reports completion from inside the render call. In Preview delivery our consumer enumerates the query. The timer measures when the consumer actually receives each result.
 
@@ -147,7 +147,7 @@ The hint also has limits. If the pipeline first has to sort every result with `O
 
 ## 24–27 min · Reduce a frame to one histogram
 
-*[Select **Pixel analysis** and run **LINQ histogram**, then **PLINQ histogram**. Point to the match against the sequential histogram. Show [24 · Histogram reduction](presentation_images/plinq-24-histogram-reduction.png) to trace the partition-local bins and combine step. If asked how the workers avoid interfering, use [19 · Private buffers and shared state](presentation_images/plinq-19-shared-state.png).]*
+*[If you returned to the slides, show [10 · DEMO](presentation_images/plinq-10-demo.png) before switching back. Select **Pixel analysis** and run **LINQ histogram**, then **PLINQ histogram**. Point to the match against the sequential histogram. Show [24 · Histogram reduction](presentation_images/plinq-24-histogram-reduction.png) to trace the partition-local bins and combine step. If asked how the workers avoid interfering, use [19 · Private buffers and shared state](presentation_images/plinq-19-shared-state.png).]*
 
 We’ve used PLINQ to produce an image. We can also use it to answer a question about that image. Suppose I want a histogram of brightness values so I can tell whether a frame has a lot of very dark or very bright pixels. The tiles are already in memory. Each tile can contribute counts to the histogram.
 
