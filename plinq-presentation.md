@@ -180,13 +180,3 @@ Whatever the workload, ask what the caller needs. Sometimes the goal is the full
 All of these examples are data parallelism on one machine. Splitting a render across machines adds the problem of distributing the scene, transferring intermediate results, and recovering from failures. Here we kept the scene local so we could see what the query itself controls.
 
 *[Benchmark prep. Warm up both modes and use the same input and settings within each comparison. Time through `ToArray()` with preview updates turned off. Verify pixel equality after timing. If presenting on a different machine, re-run the benchmark and update the figures. [Microsoft’s PLINQ measurement guide](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/how-to-measure-plinq-query-performance)]*
-
-## Backup examples for questions
-
-| If someone asks… | Rendering example |
-|---|---|
-| Can each result be handled directly by a worker? | `ForAll()` can put rendered tiles directly into a thread-safe queue. A UI thread can consume the queue and paint the tiles. The query workers can invoke the action concurrently. |
-| Can only part of the pipeline be parallel? | Use `AsSequential()` before downstream operations that should be executed by a single consumer, such as a diagnostic report writer. Add an ordering requirement separately if the report needs source order. |
-| Does `AsParallel()` guarantee parallel execution? | The default strategy can run some query shapes sequentially. `WithExecutionMode(ParallelExecutionMode.ForceParallelism)` requests a parallel strategy. Measure it on a query where the choice makes a difference. |
-
-*[Backup visuals. [04 · Equal-sized tiles](presentation_images/plinq-04-tile-comparison.png) illustrates why tile sizes can match even when their workloads differ. [15 · Tile size and benchmark](presentation_images/plinq-15-tile-size-and-benchmark.png) supports a follow-up discussion about granularity. [Microsoft’s PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq)]*
