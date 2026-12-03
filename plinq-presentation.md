@@ -4,11 +4,11 @@
 
 ## 0–3 min · Introduction
 
-*[Show [01 · Partial frame](presentation_images/plinq-01-partial-frame.png).]*
+*[Show [00 · Title slide](presentation_images/plinq-00-title.png) during the greeting.]*
 
 Hello. Today I’ll be talking about parallelization in C# with PLINQ. I built a custom image renderer for this presentation, and I’ll use it to show how PLINQ can help CPU-intensive workloads finish faster.
 
-*[Advance through [02 · More tiles](presentation_images/plinq-02-more-tiles.png), then briefly show [03 · Last tile](presentation_images/plinq-03-last-tile.png).]*
+*[Advance to [01 · Partial frame](presentation_images/plinq-01-partial-frame.png).]*
 
 The renderer takes a 3D scene and splits the output image into tiles. It works out the pixels for each tile and uses its coordinates to put it in the right place. Each tile can be rendered on its own, so several tiles can run at the same time.
 
