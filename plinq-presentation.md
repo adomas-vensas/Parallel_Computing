@@ -28,23 +28,15 @@ var query = tiles.AsParallel()
 var renderedTiles = query.ToArray();
 ```
 
-Adding `AsParallel()` gives us a `ParallelQuery<T>`. The following `Where` and `Select` now use the PLINQ implementations of those operators. The first statement defines the query. If I stop there, the tiles haven’t rendered yet. Calling `ToArray()` runs the query because the caller is asking for all the results.
+`AsParallel()` tells PLINQ it can run the work on several threads. `Where` picks the tiles and `Select` describes how to render them. So far, I’ve only described the work. When I call `ToArray()`, the query runs and collects the rendered tiles.
 
-On a parallel execution path, three things happen. First, PLINQ **partitions** the input so pieces of the sequence can be processed independently. Then workers **execute** the filter and render call on those pieces. Finally, PLINQ **collects** the outputs into the form the caller requested. In this example that form is one array. With an iterator, the consumer can receive pieces of the result while workers are still producing them.
+*[Show [09 · How PLINQ runs the tile query](presentation_images/plinq-09-partition-execute-collect.png). First point across the three stages, then follow one worker’s row through Where and Select.]*
 
-Think about what happens to one tile as it goes through those steps. A worker gets a tile description and tests it against the region. If it passes, the same worker can go straight into `RenderTile`. Another worker can be rendering a tile while the first one is still filtering or computing. The calls to `Where` and `Select` describe the order of operations for an element. They can run as a pipeline over the partitions.
+When this query runs in parallel, PLINQ splits the tiles into groups called **partitions**. Workers process those groups at the same time. `ToArray()` collects all the finished tiles in one array. With `foreach`, we can start receiving tiles while others are still rendering.
 
-*[Show [10 · Sequential and parallel timelines](presentation_images/plinq-10-parallel-workers.png). Trace the single lane in the top chart and the six observed lanes below it.]*
+Here’s what one worker does. `Where` checks if a tile is in the region. If it is, `Select` calls the renderer. One worker can be rendering a tile while another checks a different one. Each worker goes through those steps at its own pace.
 
-This is a trace of the actual Classroom renderer at ten samples per pixel. Each stripe is a tile, and both runs use the same seconds axis. The sequential query took **12.34 seconds**. The PLINQ query took **2.55 seconds**, including collection of the result array. Six threads rendered tiles in that run. You can also see that they finished at different times.
-
-The worker lanes show what the runtime did in this particular execution. The source and operators affect how PLINQ can partition the input. It can select a sequential strategy for some query shapes. The useful mental model is to think about the independent work, the cost of dividing it up, and what the caller needs back.
-
-*[Show [11 · Load balance](presentation_images/plinq-11-load-balance.png) briefly. Point to the two longest tiles and the finish markers.]*
-
-Here are six measured tile durations arranged into two illustrative schedules. Every worker gets two tiles. Give the same worker both slow tiles and the last lane takes **139 milliseconds**. Split those two tiles across workers and the last lane takes **114 milliseconds**. The reason is the amount of work each worker gets. A count of tiles alone misses that difference.
-
-*[Sources for the runtime model and measured timelines. [Microsoft’s PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq) · [Renderer trace](presentation_images/plinq-renderer-trace.csv)]*
+*[Teaching reference. [Microsoft Learn PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq)]*
 
 ## 8–15 min · Control how much work runs, and stop it
 
