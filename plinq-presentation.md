@@ -171,7 +171,7 @@ That’s a parallel **reduction**. We go from many tile buffers to one summary. 
 
 Here’s what the benchmark says for this scene. With one sample per pixel, the median was **1.50 seconds** sequentially and **0.38 seconds** with PLINQ. At ten samples per pixel it was **13.05 seconds** and **2.53 seconds**, about a **5.15× speedup**. Each pair rendered identical pixels. The scene and tile count stayed the same. We changed how much calculation each tile did. Those medians come from three runs per mode with live preview updates turned off.
 
-*[Keep the benchmark results on screen for the close.]*
+*[Advance to [25 · Conclusion](presentation_images/plinq-25-conclusion.png) for the closing takeaways.]*
 
 So, should you use PLINQ for image rendering? For a CPU renderer like this one, I’d try it. The tiles are independent, and the measured speedup makes a good case for it on this workload. If I were using an existing renderer (e.g. Blender Cycles with OptiX), I’d start with its built-in controls. For my own renderer, I’d measure it on the scenes I actually render.
 

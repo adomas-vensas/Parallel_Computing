@@ -10,7 +10,7 @@ The PNGs are full-slide 1920 × 1080 images. The [speaking script](../plinq-pres
 | **15–20 min** | [17 · Put them back by coordinates](plinq-17-assemble-by-coordinates.png). After the silent prediction, show [22 · Any twelve and the first twelve](plinq-22-ordered-prefix.png) and use [10 · DEMO](plinq-10-demo.png) before running both **Ordering** actions. |
 | **20–24 min** | [23 · Preview delivery](plinq-23-preview-delivery.png) → [10 · DEMO](plinq-10-demo.png). Run **Incremental preview** and **Fully buffered**, comparing the first and last tile times. |
 | **24–27 min** | Use [10 · DEMO](plinq-10-demo.png) if switching back to the app. Run both histograms in **Pixel analysis**. Show [24 · Histogram reduction](plinq-24-histogram-reduction.png) to explain the partition-local counts and final combine step. |
-| **27–30 min** | [14 · Benchmark results](plinq-14-benchmark-results.png). |
+| **27–30 min** | [14 · Benchmark results](plinq-14-benchmark-results.png) → [25 · Conclusion](plinq-25-conclusion.png). |
 
 Backup images: [04 · Equal-sized tiles](plinq-04-tile-comparison.png), [15 · Tile size and benchmark](plinq-15-tile-size-and-benchmark.png), and [19 · Shared state](plinq-19-shared-state.png).
 
