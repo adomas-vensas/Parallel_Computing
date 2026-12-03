@@ -46,12 +46,6 @@ Let’s run the two queries. They render the same tiles at the same settings. In
 
 *[Wait for the sequential run to finish, then click **Run PLINQ**. Point to the worker count as it changes and to the fingerprint when both runs are available.]*
 
-Now there are several workers contributing tile results to the same image. We’ve changed how the query executes, while the pixels match across the two runs. I’m using the preview to show what the workers do. Later we’ll compare timings with the preview turned off, so drawing on the screen is outside the measurement.
-
-Suppose this is an editor, and the user wants to keep working while the preview renders. I might choose to limit the amount of parallel work this query can do so that the rest of the application has room to run. The query has an option for that.
-
-*[Show [21 · Execution controls](presentation_images/plinq-21-execution-controls.png). Flash [10 · DEMO](presentation_images/plinq-10-demo.png) as you switch back to the app. Set **Task cap** to **2** and click **Run PLINQ** without changing the sample count. Compare the capped run with the default run in the sidebar.]*
-
 ```csharp
 var limited = tiles.AsParallel()
     .WithDegreeOfParallelism(2)
@@ -60,7 +54,13 @@ var limited = tiles.AsParallel()
     .ToArray();
 ```
 
-`WithDegreeOfParallelism(2)` caps the number of tasks that can process this query concurrently at two. The render settings stayed the same. We can compare the elapsed time and check that the image still matches. The limit is a concurrency setting. The worker count in a trace tells us what happened during that execution, and the scheduler still decides where the work runs.
+Suppose this is an editor, and the user wants to keep working while the preview renders. I might choose to limit the amount of parallel work this query can do so that the rest of the application has room to run. The query has an option for that.
+
+`WithDegreeOfParallelism(2)` caps the number of tasks that can process this query concurrently at two. The render settings stayed the same.
+
+*[Show [10 · DEMO](presentation_images/plinq-10-demo.png) as you switch back to the app. Set **Task cap** to **2** and click **Run PLINQ** without changing the sample count. Compare the capped run with the default run in the sidebar.]*
+
+The worker count in a trace tells us what happened during that execution, and the scheduler still decides where the work runs.
 
 That distinction matters in an editor. If a render is the only thing running, it may make sense to let PLINQ use its default. If a background preview runs alongside other CPU-heavy work, a smaller cap can be a reasonable trade. I might get a slower preview and a more responsive editing session. The way to evaluate that choice is to measure both the preview and the activity I’m trying to keep responsive.
 
@@ -76,9 +76,7 @@ var renderedTiles = tiles.AsParallel()
     .ToArray();
 ```
 
-`WithCancellation` gives PLINQ a cancellation token to observe. **Reset** signals that token. The code inside `RenderTile` checks the same token regularly, so a worker can stop partway through an expensive tile. This is cooperative cancellation. The query infrastructure can respond to the signal, and the function doing the expensive work can respond to it too.
-
-Some tiles may have finished by the time I press **Reset**. The application clears the preview and discards results from that run. This design is easy to cancel because each worker returns a private buffer. If the work was also writing files or updating a database, I’d need to decide what to do with changes already made before the cancellation was observed.
+`WithCancellation` gives PLINQ a cancellation token to observe. **Reset** signals that token. The code inside `RenderTile` checks the same token regularly, so a worker can stop partway through an expensive tile. This design is easy to cancel because each worker returns a private buffer. If the work was also writing files or updating a database, I’d need to decide what to do with changes already made before the cancellation was observed.
 
 *[Teaching reference. [Microsoft’s guide to cancelling a PLINQ query](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/how-to-cancel-a-plinq-query)]*
 

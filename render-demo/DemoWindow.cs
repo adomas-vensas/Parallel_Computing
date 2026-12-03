@@ -30,7 +30,7 @@ internal sealed class DemoWindow : Form
     private readonly ComboBox degreeSelect = Choice(96, "Default", "1", "2", "4");
     private readonly Label degreeLabel = MakeLabel("Task cap", 10, Muted);
     private readonly CheckBox relaxOrder = new() { Text = "Release order after Take", AutoSize = true, ForeColor = Ink };
-    private readonly Label query = new() { AutoSize = true, Font = new Font("Consolas", 11), ForeColor = Ink };
+    private readonly QuerySnippet query = new();
     private readonly Label metrics = MakeLabel("", 14, Accent);
     private readonly Label comparison = MakeLabel("", 11, Muted);
     private readonly Label renderDetails = MakeLabel("", 9, Muted);
@@ -179,7 +179,8 @@ internal sealed class DemoWindow : Form
 
     private void ShowQuery(bool second)
     {
-        query.Text = SelectedScenario switch
+        var scenario = SelectedScenario;
+        var code = scenario switch
         {
             Scenario.Execution when !second => "tiles.Where(InRegion)\n  .Select(RenderTile)\n  .ToArray();",
             Scenario.Execution => "tiles.AsParallel()\n  .WithCancellation(token)\n" +
@@ -193,6 +194,16 @@ internal sealed class DemoWindow : Form
             Scenario.PixelAnalysis when second => "cachedTiles.AsParallel()\n  .Aggregate(\n    () => new int[256],\n    CountPixelsIntoBins,\n    AddBinCounts,\n    bins => bins);",
             _ => "foreach (var tile\n    in cachedTiles)\n  CountPixelsIntoBins(\n    bins, tile);"
         };
+        string[] highlighted = scenario switch
+        {
+            Scenario.Execution when second =>
+                ["tiles.AsParallel()", ".WithCancellation(", ".WithDegreeOfParallelism("],
+            Scenario.Ordering when second => [".AsOrdered()", ".AsUnordered()"],
+            Scenario.PreviewDelivery => [second ? "FullyBuffered" : "NotBuffered"],
+            Scenario.PixelAnalysis when second => ["cachedTiles.AsParallel()", ".Aggregate(", "AddBinCounts,"],
+            _ => []
+        };
+        query.SetCode(code, highlighted);
     }
 
     private void ShowReference()
@@ -466,6 +477,57 @@ internal sealed class DemoWindow : Form
         button.FlatAppearance.MouseDownBackColor = Color.FromArgb(36, 49, 65);
         button.EnabledChanged += (_, _) => button.BackColor = button.Enabled ? Panel : DisabledButton;
         return button;
+    }
+
+    private sealed class QuerySnippet : Control
+    {
+        private static readonly Color Highlight = Color.FromArgb(35, 63, 71);
+        private static readonly Color HighlightText = Color.FromArgb(128, 230, 214);
+        private const int PaddingSize = 5;
+        private string[] lines = [];
+        private bool[] highlightedLines = [];
+        private int LineHeight => Font.Height + 4;
+
+        public QuerySnippet()
+        {
+            Width = 271;
+            BackColor = Panel;
+            ForeColor = Ink;
+            Font = new Font("Consolas", 11);
+            TabStop = false;
+            AccessibleRole = AccessibleRole.StaticText;
+            DoubleBuffered = true;
+        }
+
+        public void SetCode(string code, string[] prefixes)
+        {
+            Text = AccessibleName = code;
+            lines = code.Split('\n');
+            highlightedLines = lines.Select(line =>
+                prefixes.Any(prefix => line.TrimStart().StartsWith(prefix, StringComparison.Ordinal))).ToArray();
+            Height = lines.Length * LineHeight;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using var highlight = new SolidBrush(Highlight);
+            for (var index = 0; index < lines.Length; index++)
+            {
+                var row = new Rectangle(0, index * LineHeight, ClientSize.Width, LineHeight);
+                var highlighted = highlightedLines[index];
+                if (highlighted)
+                    e.Graphics.FillRectangle(highlight, row);
+
+                var textBounds = Rectangle.FromLTRB(row.Left + PaddingSize, row.Top,
+                    row.Right - PaddingSize, row.Bottom);
+                TextRenderer.DrawText(e.Graphics, lines[index], Font, textBounds,
+                    highlighted ? HighlightText : ForeColor,
+                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine |
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
+        }
     }
 
     private sealed class ToolbarButton : Button
