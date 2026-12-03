@@ -82,13 +82,13 @@ var renderedTiles = tiles.AsParallel()
 
 ## 15–20 min · Choose which tiles you want back
 
-*[Show [16 · Tiles in completion order](presentation_images/plinq-16-tiles-in-completion-order.png), then [17 · Assemble by coordinates](presentation_images/plinq-17-assemble-by-coordinates.png).]*
+*[Show [17 · Assemble by coordinates](presentation_images/plinq-17-assemble-by-coordinates.png). Point to the arrival order on the left and the assembled image on the right.]*
 
 Four results arrive here. The bottom-right tile arrives first. I can put it in the bottom-right corner immediately because the coordinates travel with the pixels. For a complete image, receiving tiles in input order would add a requirement the image assembler can do without.
 
 Now change the request. I want a fixed preview containing the first **twelve tiles** in the input’s row-by-row order. Take a moment to decide whether `Take(12)` gives me that same region by itself after `AsParallel()`.
 
-*[Pause for a silent prediction, then show [22 · Any twelve and the first twelve](presentation_images/plinq-22-ordered-prefix.png). Show [10 · DEMO](presentation_images/plinq-10-demo.png), switch to **Ordering**, and run **Any 12 tiles** and then **First 12 tiles**. Compare the tiles on screen and the received IDs. Use [18 · Preserve input order](presentation_images/plinq-18-asordered-query.png) if needed.]*
+*[Pause for a silent prediction, then show [22 · Any twelve and the first twelve](presentation_images/plinq-22-ordered-prefix.png). Show [10 · DEMO](presentation_images/plinq-10-demo.png), switch to **Ordering**, and run **Any 12 tiles** and then **First 12 tiles**. Compare the tiles on screen and the received IDs.]*
 
 ```csharp
 var anyPreview = tiles.AsParallel()
@@ -171,7 +171,7 @@ That’s a parallel **reduction**. We go from many tile buffers to one summary. 
 
 Here’s what the benchmark says for this scene. With one sample per pixel, the median was **1.50 seconds** sequentially and **0.38 seconds** with PLINQ. At ten samples per pixel it was **13.05 seconds** and **2.53 seconds**, about a **5.15× speedup**. Each pair rendered identical pixels. The scene and tile count stayed the same. We changed how much calculation each tile did. Those medians come from three runs per mode with live preview updates turned off.
 
-*[Show [20 · Completed frame and results](presentation_images/plinq-20-completed-frame-and-results.png).]*
+*[Keep the benchmark results on screen for the close.]*
 
 So, should you use PLINQ for image rendering? For a CPU renderer like this one, I’d try it. The tiles are independent, and the measured speedup makes a good case for it on this workload. If I were using an existing renderer (e.g. Blender Cycles with OptiX), I’d start with its built-in controls. For my own renderer, I’d measure it on the scenes I actually render.
 
@@ -189,4 +189,4 @@ All of these examples are data parallelism on one machine. Splitting a render ac
 | Can only part of the pipeline be parallel? | Use `AsSequential()` before downstream operations that should be executed by a single consumer, such as a diagnostic report writer. Add an ordering requirement separately if the report needs source order. |
 | Does `AsParallel()` guarantee parallel execution? | The default strategy can run some query shapes sequentially. `WithExecutionMode(ParallelExecutionMode.ForceParallelism)` requests a parallel strategy. Measure it on a query where the choice makes a difference. |
 
-*[Backup visuals. [04 · Equal-sized tiles](presentation_images/plinq-04-tile-comparison.png) illustrates why tile sizes can match even when their workloads differ. [12 · An early-finishing tile](presentation_images/plinq-12-early-finishing-tile.png) reinforces the distinction between input and completion order. [13 · Workloads before timing](presentation_images/plinq-13-workloads-before-timing.png) shows what changes between the benchmark runs. [15 · Tile size and benchmark](presentation_images/plinq-15-tile-size-and-benchmark.png) supports a follow-up discussion about granularity. [Microsoft’s PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq)]*
+*[Backup visuals. [04 · Equal-sized tiles](presentation_images/plinq-04-tile-comparison.png) illustrates why tile sizes can match even when their workloads differ. [15 · Tile size and benchmark](presentation_images/plinq-15-tile-size-and-benchmark.png) supports a follow-up discussion about granularity. [Microsoft’s PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq)]*

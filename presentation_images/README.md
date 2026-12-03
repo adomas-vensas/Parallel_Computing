@@ -7,12 +7,12 @@ The PNGs are full-slide 1920 × 1080 images. The [speaking script](../plinq-pres
 | **0–3 min** | [00 · Title slide](plinq-00-title.png) → [01 · Partial frame](plinq-01-partial-frame.png) → [05 · Region and query](plinq-05-region-and-query.png). |
 | **3–8 min** | [08 · LINQ next to PLINQ](plinq-08-sequential-vs-plinq.png) → [09 · How PLINQ runs the tile query](plinq-09-partition-execute-collect.png). |
 | **8–15 min** | Show [10 · DEMO](plinq-10-demo.png), then run sequential and default PLINQ in **Execution**. Show [21 · Execution controls](plinq-21-execution-controls.png), show [10 · DEMO](plinq-10-demo.png) again, then repeat with Task cap set to **2**. Start a heavier run and cancel it with **Reset**. |
-| **15–20 min** | [16 · Tiles arrive out of order](plinq-16-tiles-in-completion-order.png) → [17 · Put them back by coordinates](plinq-17-assemble-by-coordinates.png). After the silent prediction, show [22 · Any twelve and the first twelve](plinq-22-ordered-prefix.png) and use [10 · DEMO](plinq-10-demo.png) before running both **Ordering** actions. |
+| **15–20 min** | [17 · Put them back by coordinates](plinq-17-assemble-by-coordinates.png). After the silent prediction, show [22 · Any twelve and the first twelve](plinq-22-ordered-prefix.png) and use [10 · DEMO](plinq-10-demo.png) before running both **Ordering** actions. |
 | **20–24 min** | [23 · Preview delivery](plinq-23-preview-delivery.png) → [10 · DEMO](plinq-10-demo.png). Run **Incremental preview** and **Fully buffered**, comparing the first and last tile times. |
 | **24–27 min** | Use [10 · DEMO](plinq-10-demo.png) if switching back to the app. Run both histograms in **Pixel analysis**. Show [24 · Histogram reduction](plinq-24-histogram-reduction.png) to explain the partition-local counts and final combine step. |
-| **27–30 min** | [14 · Benchmark results](plinq-14-benchmark-results.png) → [20 · Completed frame and results](plinq-20-completed-frame-and-results.png). |
+| **27–30 min** | [14 · Benchmark results](plinq-14-benchmark-results.png). |
 
-Backup images: [04 · Equal-sized tiles](plinq-04-tile-comparison.png), [12 · An early-finishing tile](plinq-12-early-finishing-tile.png), [13 · Workloads before timing](plinq-13-workloads-before-timing.png), [15 · Tile size and benchmark](plinq-15-tile-size-and-benchmark.png), [18 · Preserve input order](plinq-18-asordered-query.png), and [19 · Shared state](plinq-19-shared-state.png).
+Backup images: [04 · Equal-sized tiles](plinq-04-tile-comparison.png), [15 · Tile size and benchmark](plinq-15-tile-size-and-benchmark.png), and [19 · Shared state](plinq-19-shared-state.png).
 
 The [delivery and histogram measurements](plinq-demo-measurements.json) support images 23 and 24. Delivery times come from one run per option at 10 samples per pixel with drawing off. The complete frames matched pixel for pixel, and all 230,400 pixels were included in the histogram. Image 14 shows separate benchmark medians.
 
