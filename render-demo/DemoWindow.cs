@@ -8,6 +8,8 @@ namespace RenderDemo;
 
 internal sealed class DemoWindow : Form
 {
+    private enum Scenario { Execution, Ordering, PreviewDelivery, PixelAnalysis }
+
     private static readonly Color Canvas = Color.FromArgb(16, 22, 30);
     private static readonly Color Panel = Color.FromArgb(23, 31, 42);
     private static readonly Color DisabledButton = Color.FromArgb(42, 46, 52);
@@ -15,14 +17,20 @@ internal sealed class DemoWindow : Form
     private static readonly Color Muted = Color.FromArgb(162, 175, 193);
     private static readonly Color Accent = Color.FromArgb(111, 226, 205);
 
+    private const int PrefixLength = 12;
     private readonly Renderer renderer;
     private readonly Bitmap? reference;
     private readonly Preview preview = new() { Dock = DockStyle.Fill };
-    private readonly Button sequential = MakeButton("Run sequential");
-    private readonly Button parallel = MakeButton("Run PLINQ");
+    private readonly Button firstAction = MakeButton("Run sequential");
+    private readonly Button secondAction = MakeButton("Run PLINQ");
     private readonly Button stopReset = MakeButton("Reset");
     private readonly Button showReference = MakeButton("Reference frame");
     private readonly Font stopButtonBold = new("Segoe UI", 10, FontStyle.Bold);
+    private readonly ComboBox scenarioSelect = Choice(271, "Execution", "Ordering", "Preview delivery", "Pixel analysis");
+    private readonly ComboBox degreeSelect = Choice(96, "Default", "1", "2", "4");
+    private readonly Label degreeLabel = MakeLabel("Task cap", 10, Muted);
+    private readonly CheckBox relaxOrder = new() { Text = "Release order after Take", AutoSize = true, ForeColor = Ink };
+    private readonly Label query = new() { AutoSize = true, Font = new Font("Consolas", 11), ForeColor = Ink };
     private readonly Label metrics = MakeLabel("", 14, Accent);
     private readonly Label comparison = MakeLabel("", 11, Muted);
     private readonly Label renderDetails = MakeLabel("", 9, Muted);
@@ -31,14 +39,18 @@ internal sealed class DemoWindow : Form
     private readonly ConcurrentQueue<TileResult> completed = new();
     private readonly HashSet<int> workers = [];
     private readonly Stopwatch wallClock = new();
+    private readonly Dictionary<string, (TimeSpan Elapsed, string Hash)> executionResults = [];
+    private readonly Dictionary<bool, (TimeSpan First, TimeSpan Last, string Hash)> deliveryResults = [];
     private Bitmap? frame;
     private CancellationTokenSource? activeRender;
+    private (TileResult[] Tiles, RenderSettings Settings)? cachedFrame;
     private int tileCount;
     private int displayed;
     private string mode = "";
     private RenderSettings? lastSettings;
-    private (TimeSpan Elapsed, string Hash)? sequentialResult;
-    private (TimeSpan Elapsed, string Hash)? parallelResult;
+
+    private Scenario SelectedScenario => (Scenario)scenarioSelect.SelectedIndex;
+    private int? TaskCap => degreeSelect.SelectedIndex == 0 ? null : int.Parse((string)degreeSelect.SelectedItem!);
 
     public DemoWindow(Renderer renderer, string referencePath)
     {
@@ -46,7 +58,7 @@ internal sealed class DemoWindow : Form
         if (File.Exists(referencePath))
             reference = new Bitmap(referencePath);
 
-        Text = "Tile Rendering · LINQ and PLINQ";
+        Text = "Parallel LINQ · Classroom demo";
         ClientSize = new Size(1250, 750);
         MinimumSize = new Size(1030, 670);
         StartPosition = FormStartPosition.CenterScreen;
@@ -72,7 +84,7 @@ internal sealed class DemoWindow : Form
 
         var runControls = Flow();
         toolbar.Controls.Add(runControls, 0, 0);
-        runControls.Controls.AddRange([sequential, parallel]);
+        runControls.Controls.AddRange([firstAction, secondAction]);
         runControls.Controls.Add(MakeLabel("Samples per pixel", 11, Muted));
         samples.Value = RenderSettings.Full.Samples;
         samples.Margin = new Padding(4, 7, 0, 0);
@@ -92,13 +104,15 @@ internal sealed class DemoWindow : Form
         body.Controls.Add(Sidebar(), 1, 0);
         root.Controls.Add(body, 0, 0);
 
+        scenarioSelect.SelectedIndexChanged += (_, _) => SelectScenario();
+        degreeSelect.SelectedIndexChanged += (_, _) => ShowQuery(second: true);
+        relaxOrder.CheckedChanged += (_, _) => ShowQuery(second: true);
         refresh.Tick += (_, _) => ShowProgress();
-        sequential.Click += async (_, _) => await RunAsync(useParallel: false);
-        parallel.Click += async (_, _) => await RunAsync(useParallel: true);
+        firstAction.Click += async (_, _) => await RunAsync(second: false);
+        secondAction.Click += async (_, _) => await RunAsync(second: true);
         stopReset.Click += (_, _) => StopOrReset();
         stopReset.EnabledChanged += (_, _) => stopReset.Font = stopReset.Enabled ? stopButtonBold : Font;
         showReference.Click += (_, _) => ShowReference();
-        SetRenderControls(running: false);
         FormClosing += (_, _) => activeRender?.Cancel();
         FormClosed += (_, _) =>
         {
@@ -107,7 +121,7 @@ internal sealed class DemoWindow : Form
             reference?.Dispose();
             stopButtonBold.Dispose();
         };
-        ShowReference();
+        SelectScenario();
     }
 
     private Control Sidebar()
@@ -120,32 +134,75 @@ internal sealed class DemoWindow : Form
         sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var codeAndResults = Flow();
-        codeAndResults.FlowDirection = FlowDirection.TopDown;
-        var sequentialHeading = MakeLabel("SEQUENTIAL", 10, Muted);
-        var parallelHeading = MakeLabel("PLINQ", 10, Muted);
-        sequentialHeading.Margin = parallelHeading.Margin = new Padding(0, 4, 0, 2);
-        codeAndResults.Controls.Add(sequentialHeading);
-        codeAndResults.Controls.Add(Code("tiles\n    .Where(InRegion)\n    .Select(RenderTile)\n    .ToArray();"));
-        codeAndResults.Controls.Add(parallelHeading);
-        codeAndResults.Controls.Add(Code("tiles\n    .AsParallel()\n    .Where(InRegion)\n    .Select(RenderTile)\n    .ToArray();"));
-        metrics.Margin = new Padding(0, 4, 0, 3);
-        codeAndResults.Controls.Add(metrics);
+        var content = Flow();
+        content.FlowDirection = FlowDirection.TopDown;
+        content.AutoScroll = true;
+        content.Controls.Add(MakeLabel("Scenario", 10, Muted));
+        content.Controls.Add(scenarioSelect);
+        var degreeRow = Flow();
+        degreeRow.Dock = DockStyle.None;
+        degreeRow.AutoSize = true;
+        degreeRow.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        degreeRow.Controls.AddRange([degreeLabel, degreeSelect]);
+        content.Controls.Add(degreeRow);
+        content.Controls.Add(relaxOrder);
+        query.Margin = new Padding(0, 16, 0, 15);
+        content.Controls.Add(query);
+        content.Controls.Add(metrics);
         comparison.MaximumSize = new Size(265, 0);
-        comparison.Margin = new Padding(0, 2, 0, 3);
-        codeAndResults.Controls.Add(comparison);
-        sidebar.Controls.Add(codeAndResults, 0, 0);
+        content.Controls.Add(comparison);
+        sidebar.Controls.Add(content, 0, 0);
 
+        scenarioSelect.Margin = new Padding(0, 0, 0, 9);
+        degreeSelect.Margin = new Padding(0, 3, 0, 0);
+        relaxOrder.Margin = new Padding(0, 2, 0, 0);
         renderDetails.Margin = new Padding(0, 8, 0, 0);
         sidebar.Controls.Add(renderDetails, 0, 1);
         return sidebar;
+    }
+
+    private void SelectScenario()
+    {
+        (firstAction.Text, secondAction.Text) = SelectedScenario switch
+        {
+            Scenario.Ordering => ("Any 12 tiles", "First 12 tiles"),
+            Scenario.PreviewDelivery => ("Incremental preview", "Fully buffered"),
+            Scenario.PixelAnalysis => ("LINQ histogram", "PLINQ histogram"),
+            _ => ("Run sequential", "Run PLINQ")
+        };
+        degreeSelect.Parent!.Visible = SelectedScenario == Scenario.Execution;
+        relaxOrder.Visible = SelectedScenario == Scenario.Ordering;
+        ShowQuery(second: true);
+        SetRenderControls(running: false);
+        ShowReference();
+    }
+
+    private void ShowQuery(bool second)
+    {
+        query.Text = SelectedScenario switch
+        {
+            Scenario.Execution when !second => "tiles.Where(InRegion)\n  .Select(RenderTile)\n  .ToArray();",
+            Scenario.Execution => "tiles.AsParallel()\n  .WithCancellation(token)\n" +
+                (TaskCap is int cap ? $"  .WithDegreeOfParallelism({cap})\n" : "") +
+                "  .Where(InRegion)\n  .Select(RenderTile)\n  .ToArray();",
+            Scenario.Ordering => "tiles.AsParallel()\n" + (second ? "  .AsOrdered()\n" : "") +
+                "  .Take(12)\n" + (second && relaxOrder.Checked ? "  .AsUnordered()\n" : "") +
+                "  .Select(RenderTile);\nforeach (var tile in query) …",
+            Scenario.PreviewDelivery => "tiles.AsParallel()\n  .WithMergeOptions(\n    ParallelMergeOptions.\n      " +
+                (second ? "FullyBuffered" : "NotBuffered") + ")\n  .Select(RenderTile);\nforeach (var tile in query) …",
+            Scenario.PixelAnalysis when second => "cachedTiles.AsParallel()\n  .Aggregate(\n    () => new int[256],\n    CountPixelsIntoBins,\n    AddBinCounts,\n    bins => bins);",
+            _ => "foreach (var tile\n    in cachedTiles)\n  CountPixelsIntoBins(\n    bins, tile);"
+        };
     }
 
     private void ShowReference()
     {
         preview.ShowFrame(reference, null);
         renderDetails.Text = "";
-        metrics.Text = "Ready to render";
+        metrics.Text = SelectedScenario == Scenario.PixelAnalysis
+            ? cachedFrame.HasValue ? "Frame ready for analysis" : "Render a full frame first"
+            : "Ready to render";
+        comparison.Text = "";
     }
 
     private void StopOrReset()
@@ -154,87 +211,40 @@ internal sealed class DemoWindow : Form
         refresh.Stop();
         wallClock.Stop();
         completed.Clear();
-        sequentialResult = null;
-        parallelResult = null;
-        comparison.Text = "";
+        executionResults.Clear();
+        deliveryResults.Clear();
         ShowReference();
         frame?.Dispose();
         frame = null;
         stopReset.Enabled = false;
         if (activeRender is not null)
-            metrics.Text = "Stopping render…";
+            metrics.Text = "Stopping…";
     }
 
-    private async Task RunAsync(bool useParallel)
+    private async Task RunAsync(bool second)
     {
-        var settings = RenderSettings.Full with { Samples = (int)samples.Value };
-        if (lastSettings != settings)
-        {
-            lastSettings = settings;
-            sequentialResult = null;
-            parallelResult = null;
-            comparison.Text = "";
-        }
-
-        var tiles = Renderer.CreateTiles(settings);
-        tileCount = tiles.Length;
-        displayed = 0;
-        mode = useParallel ? "PLINQ" : "Sequential";
-        workers.Clear();
-        completed.Clear();
+        ShowQuery(second);
+        using var cancellation = new CancellationTokenSource();
+        activeRender = cancellation;
         SetRenderControls(running: true);
-
-        frame?.Dispose();
-        frame = new Bitmap(settings.Width, settings.Height, PixelFormat.Format32bppArgb);
-        using (var graphics = Graphics.FromImage(frame))
-            graphics.Clear(Color.FromArgb(29, 42, 55));
-        preview.ShowFrame(frame, settings);
-        metrics.Text = $"{mode} · 0 / {tileCount} tiles";
-        var sampleUnit = settings.Samples == 1 ? "sample" : "samples";
-        renderDetails.Text = $"{settings.Width} × {settings.Height} px\n" +
-            $"{settings.TileSize} px tiles\n" +
-            $"{renderer.TriangleCount:N0} scene triangles";
-
-        wallClock.Restart();
-        refresh.Start();
-        using var renderCancellation = new CancellationTokenSource();
-        activeRender = renderCancellation;
         try
         {
-            var token = renderCancellation.Token;
-            var result = await Task.Run(
-                () => renderer.Render(tiles, settings, useParallel, completed.Enqueue, cancellationToken: token),
-                token);
-            token.ThrowIfCancellationRequested();
-            if (IsDisposed)
-                return;
-            refresh.Stop();
-            ShowProgress();
-            var hash = Renderer.Fingerprint(Renderer.Assemble(result.Tiles, settings));
-            if (useParallel)
-                parallelResult = (result.Elapsed, hash);
+            if (SelectedScenario == Scenario.PixelAnalysis)
+                await AnalyzeAsync(second, cancellation.Token);
             else
-                sequentialResult = (result.Elapsed, hash);
-            metrics.Text = $"{mode} · {result.Elapsed.TotalSeconds:F2} s";
-            comparison.Text = $"Image {hash}";
-            if (sequentialResult is { } serial && parallelResult is { } concurrent)
-            {
-                var match = serial.Hash == concurrent.Hash ? "Images match" : "Image mismatch";
-                comparison.Text = $"Sequential  {serial.Elapsed.TotalSeconds:F2} s\n" +
-                    $"PLINQ         {concurrent.Elapsed.TotalSeconds:F2} s\n{match} · {hash}";
-            }
+                await RenderAsync(second, cancellation.Token);
         }
-        catch (OperationCanceledException) when (renderCancellation.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
             if (!IsDisposed)
-                metrics.Text = "Ready to render";
+                ShowReference();
         }
         catch (Exception exception)
         {
             if (!IsDisposed)
             {
                 comparison.Text = exception.Message;
-                metrics.Text = "Rendering failed";
+                metrics.Text = "Run failed";
             }
         }
         finally
@@ -249,14 +259,147 @@ internal sealed class DemoWindow : Form
         }
     }
 
+    private async Task RenderAsync(bool second, CancellationToken token)
+    {
+        var scenario = SelectedScenario;
+        var settings = RenderSettings.Full with { Samples = (int)samples.Value };
+        var cap = TaskCap;
+        var releaseOrder = relaxOrder.Checked;
+        if (lastSettings != settings)
+        {
+            lastSettings = settings;
+            executionResults.Clear();
+            deliveryResults.Clear();
+        }
+
+        var tiles = Renderer.CreateTiles(settings);
+        tileCount = scenario == Scenario.Ordering ? PrefixLength : tiles.Length;
+        displayed = 0;
+        mode = scenario switch
+        {
+            Scenario.Ordering => second ? "First 12 tiles" : "Any 12 tiles",
+            Scenario.PreviewDelivery => second ? "Fully buffered" : "Incremental",
+            _ => !second ? "Sequential" : cap is int limit ? $"PLINQ cap {limit}" : "PLINQ default"
+        };
+        workers.Clear();
+        completed.Clear();
+        frame?.Dispose();
+        frame = new Bitmap(settings.Width, settings.Height, PixelFormat.Format32bppArgb);
+        using (var graphics = Graphics.FromImage(frame))
+            graphics.Clear(Color.FromArgb(29, 42, 55));
+        preview.ShowFrame(frame, settings);
+        metrics.Text = mode;
+        comparison.Text = "";
+        ShowSettings(settings);
+        wallClock.Restart();
+        refresh.Start();
+
+        var result = await Task.Run(() => scenario switch
+        {
+            Scenario.Ordering => renderer.RenderPrefix(tiles, settings, PrefixLength,
+                second, releaseOrder, completed.Enqueue, token),
+            Scenario.PreviewDelivery => renderer.RenderWithMerge(tiles, settings,
+                second ? ParallelMergeOptions.FullyBuffered : ParallelMergeOptions.NotBuffered,
+                completed.Enqueue, token),
+            _ => renderer.Render(tiles, settings, second, completed.Enqueue, cancellationToken: token, degree: cap)
+        }, token);
+        token.ThrowIfCancellationRequested();
+        if (IsDisposed)
+            return;
+        refresh.Stop();
+        ShowProgress();
+        metrics.Text = $"{mode} · {Seconds(result.Elapsed)}";
+
+        if (scenario == Scenario.Ordering)
+        {
+            ShowPrefixResult(result.Tiles, tiles, settings);
+            return;
+        }
+
+        cachedFrame = (result.Tiles, settings);
+        var hash = Renderer.Fingerprint(Renderer.Assemble(result.Tiles, settings));
+        if (scenario == Scenario.PreviewDelivery)
+            ShowDeliveryResult(second, (result.FirstReceived!.Value, result.LastReceived!.Value, hash));
+        else
+            ShowExecutionResult(second && cap.HasValue, (result.Elapsed, hash));
+    }
+
+    private void ShowPrefixResult(TileResult[] results, Tile[] source, RenderSettings settings)
+    {
+        var columns = (settings.Width + settings.TileSize - 1) / settings.TileSize;
+        int Index(Tile tile) => tile.Y / settings.TileSize * columns + tile.X / settings.TileSize;
+        var ids = results.Select(result => Index(result.Bounds)).ToArray();
+        var prefix = source.Take(PrefixLength).Select(Index);
+        var matchingSet = ids.Order().SequenceEqual(prefix);
+        comparison.Text = "Received tile IDs (zero-based)\n" +
+            string.Join("  ", ids.Take(6).Select(id => id.ToString("00"))) + "\n" +
+            string.Join("  ", ids.Skip(6).Select(id => id.ToString("00"))) + "\n" +
+            (matchingSet ? "Selected set matches the prefix" : "Selected set differs from the prefix");
+    }
+
+    private void ShowExecutionResult(bool capped, (TimeSpan Elapsed, string Hash) result)
+    {
+        if (capped)
+            foreach (var key in executionResults.Keys.Where(key => key.StartsWith("PLINQ cap")).ToArray())
+                executionResults.Remove(key);
+        executionResults[mode] = result;
+        var rows = executionResults.Select(item => $"{item.Key}  {Seconds(item.Value.Elapsed)}").ToList();
+        if (executionResults.Count > 1)
+            rows.Add(executionResults.Values.All(value => value.Hash == result.Hash) ? "Images match" : "Image mismatch");
+        rows.Add($"Image {result.Hash}");
+        comparison.Text = string.Join("\n", rows);
+    }
+
+    private void ShowDeliveryResult(bool buffered, (TimeSpan First, TimeSpan Last, string Hash) result)
+    {
+        deliveryResults[buffered] = result;
+        var rows = new List<string> { "First / last tile received" };
+        foreach (var item in deliveryResults.OrderBy(item => item.Key))
+            rows.Add($"{(item.Key ? "Buffered" : "Incremental")}  {Seconds(item.Value.First)} / {Seconds(item.Value.Last)}");
+        if (deliveryResults.Count > 1)
+            rows.Add(deliveryResults.Values.All(value => value.Hash == result.Hash) ? "Images match" : "Image mismatch");
+        comparison.Text = string.Join("\n", rows);
+    }
+
+    private async Task AnalyzeAsync(bool parallel, CancellationToken token)
+    {
+        var cached = cachedFrame!.Value;
+        metrics.Text = "Counting cached pixels…";
+        comparison.Text = "";
+        ShowSettings(cached.Settings);
+        var result = await Task.Run(() =>
+        {
+            var timer = Stopwatch.StartNew();
+            var bins = Renderer.Histogram(cached.Tiles, parallel, token);
+            var elapsed = timer.Elapsed;
+            var matches = !parallel || bins.AsSpan().SequenceEqual(Renderer.Histogram(cached.Tiles, false, token));
+            return (Bins: bins, Elapsed: elapsed, Matches: matches);
+        }, token);
+        token.ThrowIfCancellationRequested();
+        if (IsDisposed)
+            return;
+
+        preview.ShowHistogram(result.Bins);
+        metrics.Text = parallel ? "PLINQ histogram" : "LINQ histogram";
+        comparison.Text = $"{result.Bins.Sum():N0} pixels · {result.Bins.Length} bins\n" +
+            $"{result.Elapsed.TotalMilliseconds:F2} ms from cached tiles" +
+            (parallel ? result.Matches ? "\nMatches sequential" : "\nHistogram mismatch" : "");
+    }
+
+    private void ShowSettings(RenderSettings settings)
+    {
+        var sampleUnit = settings.Samples == 1 ? "sample" : "samples";
+        renderDetails.Text = $"{settings.Width} × {settings.Height} px\n" +
+            $"{settings.TileSize} px tiles\n{settings.Samples} {sampleUnit} per pixel";
+    }
+
     private void ShowProgress()
     {
         var changed = false;
         while (completed.TryDequeue(out var result))
         {
             var tile = result.Bounds;
-            var bounds = new Rectangle(tile.X, tile.Y, tile.Width, tile.Height);
-            var data = frame!.LockBits(bounds, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            var data = frame!.LockBits(tile.Bounds, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
             try
             {
                 for (var row = 0; row < tile.Height; row++)
@@ -267,35 +410,48 @@ internal sealed class DemoWindow : Form
                 frame.UnlockBits(data);
             }
 
-            preview.LastTile = bounds;
+            preview.LastTile = tile.Bounds;
             displayed++;
             workers.Add(result.Worker);
             changed = true;
         }
 
-        metrics.Text = $"{mode} · {wallClock.Elapsed.TotalSeconds:F1} s";
-        comparison.Text = $"{displayed} / {tileCount} tiles · {workers.Count} workers seen";
+        metrics.Text = $"{mode} · {Seconds(wallClock.Elapsed)}";
+        comparison.Text = $"{displayed} / {tileCount} tiles · Workers seen: {workers.Count}";
         if (changed)
             preview.Invalidate();
     }
+
+    private static string Seconds(TimeSpan elapsed) => FormattableString.Invariant($"{elapsed.TotalSeconds:F2} s");
 
     private static FlowLayoutPanel Flow() =>
         new() { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
 
     private void SetRenderControls(bool running)
     {
-        sequential.Enabled = parallel.Enabled = samples.Enabled = !running;
+        var analysis = SelectedScenario == Scenario.PixelAnalysis;
+        firstAction.Enabled = secondAction.Enabled = !running && (!analysis || cachedFrame.HasValue);
+        samples.Enabled = !running && !analysis;
+        scenarioSelect.Enabled = degreeSelect.Enabled = relaxOrder.Enabled = !running;
         showReference.Enabled = !running && reference is not null;
         stopReset.Enabled = running;
+    }
+
+    private static ComboBox Choice(int width, params string[] choices)
+    {
+        var box = new ComboBox
+        {
+            Width = width, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
+            BackColor = Canvas, ForeColor = Ink
+        };
+        box.Items.AddRange(choices);
+        box.SelectedIndex = 0;
+        return box;
     }
 
     private static Label MakeLabel(string text, int size, Color color) =>
         new() { Text = text, AutoSize = true, Font = new Font("Segoe UI", size), ForeColor = color,
             Margin = new Padding(0, 6, 12, 6) };
-
-    private static Label Code(string text) =>
-        new() { Text = text, AutoSize = true, Font = new Font("Consolas", 13),
-            ForeColor = Ink, Margin = new Padding(0, 4, 0, 8) };
 
     private static Button MakeButton(string text)
     {
@@ -334,6 +490,7 @@ internal sealed class DemoWindow : Form
     {
         private Bitmap? image;
         private RenderSettings? settings;
+        private int[]? histogram;
 
         public Preview()
         {
@@ -346,13 +503,25 @@ internal sealed class DemoWindow : Form
         {
             image = bitmap;
             settings = grid;
+            histogram = null;
             LastTile = Rectangle.Empty;
+            Invalidate();
+        }
+
+        public void ShowHistogram(int[] bins)
+        {
+            histogram = bins;
             Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
+            if (histogram is not null)
+            {
+                PaintHistogram(e.Graphics, histogram);
+                return;
+            }
             if (image is null || Width == 0 || Height == 0)
                 return;
 
@@ -375,6 +544,28 @@ internal sealed class DemoWindow : Form
             if (!LastTile.IsEmpty)
                 e.Graphics.DrawRectangle(marker, frame.X + LastTile.X * scale, frame.Y + LastTile.Y * scale,
                     LastTile.Width * scale, LastTile.Height * scale);
+        }
+
+        private void PaintHistogram(Graphics graphics, int[] bins)
+        {
+            var plot = new Rectangle(52, 94, Math.Max(1, Width - 104), Math.Max(1, Height - 180));
+            using var heading = new Font("Segoe UI", 19);
+            TextRenderer.DrawText(graphics, "Brightness histogram", heading, new Point(50, 33), Ink);
+            TextRenderer.DrawText(graphics, "Pixel count", Font, new Point(plot.Left, plot.Top - 27), Muted);
+            using var axis = new Pen(Muted);
+            using var bars = new SolidBrush(Accent);
+            graphics.DrawLine(axis, plot.Left, plot.Bottom, plot.Right, plot.Bottom);
+            graphics.DrawLine(axis, plot.Left, plot.Top, plot.Left, plot.Bottom);
+            var peak = Math.Max(1, bins.Max());
+            var barWidth = (float)plot.Width / bins.Length;
+            for (var index = 0; index < bins.Length; index++)
+            {
+                var height = (float)bins[index] * plot.Height / peak;
+                graphics.FillRectangle(bars, plot.Left + index * barWidth, plot.Bottom - height,
+                    barWidth, height);
+            }
+            TextRenderer.DrawText(graphics, "0 · dark", Font, new Point(plot.Left, plot.Bottom + 9), Muted);
+            TextRenderer.DrawText(graphics, "255 · bright", Font, new Point(plot.Right - 78, plot.Bottom + 9), Muted);
         }
     }
 }

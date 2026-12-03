@@ -1,162 +1,204 @@
-# Parallel LINQ in C#: Rendering a 3D Scene Tile by Tile
+# Parallel LINQ in C#: What Can You Do With a Parallel Query?
 
-*[Speaker notes. The six segments total 30 minutes, including the visual walkthrough and benchmark reveal. Lead the first three segments without soliciting responses. The first audience prompt is a silent prediction. The opening uses a published Blender image. The C# example is a simplified CPU renderer. The script uses benchmark results measured on the demo machine. Re-run the benchmark and update the figures if you present on a different machine.]*
+*[Speaker notes. This is a 30-minute talk for master’s students, with no C# background assumed. The first 15 minutes are speaker-led. Open the Classroom demo with `render-demo/run_demo.cmd` before the talk. The scenario selector switches between Execution, Ordering, Preview delivery, and Pixel analysis. Start in Execution with 10 samples per pixel and Task cap set to Default.]*
 
-## 0–4 min · Why is the frame still rendering?
+## 0–3 min · One frame, several decisions
 
-*[Open on [01 · Partial frame](presentation_images/plinq-01-partial-frame.png). Advance quickly through [02 · More tiles](presentation_images/plinq-02-more-tiles.png), then hold on [03 · Last tile](presentation_images/plinq-03-last-tile.png) as you start speaking.]*
+*[Open on [01 · Partial frame](presentation_images/plinq-01-partial-frame.png), advance through [02 · More tiles](presentation_images/plinq-02-more-tiles.png), then hold on [03 · Last tile](presentation_images/plinq-03-last-tile.png).]*
 
-Most of this frame is ready. The window, the floor, and the back wall have appeared. The render is still running because one region hasn’t finished. If we need a complete frame before we can review the shot, this last tile matters as much as the first one did.
+Most of this frame is ready. If I need the complete image, the last tile determines when I’m done. If I’m adjusting the lighting, a few tiles might be enough to tell me whether the change is worth keeping. Those are two different things to ask from the same rendering job.
 
-Let’s use this image to think about how a renderer divides the work. We have a 3D scene, a camera, and an output image. We split that output image into rectangular tiles. For each tile, a renderer computes the colors of the pixels in that region using the same view of the scene. When a tile is done, its coordinates tell us where to place it.
+Here’s the whole renderer as far as today’s examples are concerned. We divide the output into rectangles. Each call to `RenderTile` reads the same scene and computes the pixels for one rectangle. It returns a private pixel buffer and the coordinates where that buffer belongs. Another tile can do its work independently. We’ll use that independence throughout the talk.
 
-*[Show [04 · Equal-sized tiles](presentation_images/plinq-04-tile-comparison.png). Point first to the window tile, then to the furniture tile.]*
+*[Show [05 · Region and query](presentation_images/plinq-05-region-and-query.png). Point to the selected region and then the three operators beside it.]*
 
-These rectangles contain the same number of pixels. In a ray tracer, they can still take different amounts of time. A ray that misses the scene might return a background color immediately. A ray that hits a surface may lead to more work to calculate lighting or reflections. The exact cost depends on the scene and renderer. Pixel count gives us the size of the output, but it’s only a rough guide to the work needed to produce it.
+In C#, LINQ lets us express the job as a query over the list of tiles. `Where` chooses the tiles in the region I want. `Select` runs the renderer for each selected tile. `ToArray()` asks for the results and collects them. That gives us a baseline with one renderer, one input, and one result we can compare.
 
-For our simplified renderer, each tile can read the scene and calculate its own pixels independently. There are calculations within a tile that need to happen in sequence. Another tile can work through its calculations at the same time. That separation gives us a practical place to apply **data parallelism**.
+The question today is what PLINQ can give us once we express the work this way. Can I use several cores and still control how many tasks are running? Can I get a useful preview before the whole frame is finished? Can I cancel the query or compute something from the results? We’ll use this same image to answer those questions.
 
-We’ll start with a sequential C# query that renders a set of tiles. Then we’ll use Parallel LINQ to run the same query across CPU cores and measure how much difference it makes. The question we’ll keep coming back to is the one the opening image raises: what determines when the *whole frame* is ready?
+*[Visual source. The opening overlays illustrate tile completion on Christophe Seux’s published Classroom frame. [Blender demo files](https://www.blender.org/download/demo-files/#cycles)]*
 
-*[Visual source. The opening overlays illustrate tile completion on the published *Classroom* render by Christophe Seux, listed as CC0 on the official Blender demo page. [Blender demo files](https://www.blender.org/download/demo-files/#cycles)]*
+## 3–8 min · What happens when a PLINQ query runs?
 
-## 4–9 min · From a tile grid to a LINQ query
-
-*[Show [05 · Region and tile table](presentation_images/plinq-05-region-and-tile-table.png). Point to the dashed region and the highlighted row for T130.]*
-
-Imagine we’re adjusting the lighting in one part of the frame. We can preview just that region by rendering the tiles that overlap it. If we want the complete frame, we make the region cover the whole image. Both cases use the same query.
-
-*[Show [06 · Sequential LINQ query](presentation_images/plinq-06-linq-query.png). Follow the three operations from top to bottom as you explain them.]*
+*[Show [08 · Sequential LINQ and PLINQ](presentation_images/plinq-08-sequential-vs-plinq.png). Point to `AsParallel()`, then to the unchanged filter and render calls.]*
 
 ```csharp
-var renderedTiles = tiles
+var query = tiles.AsParallel()
+    .Where(InRegion)
+    .Select(RenderTile);
+
+var renderedTiles = query.ToArray();
+```
+
+Adding `AsParallel()` gives us a `ParallelQuery<T>`. The following `Where` and `Select` now use the PLINQ implementations of those operators. The first statement defines the query. If I stop there, the tiles haven’t rendered yet. Calling `ToArray()` runs the query because the caller is asking for all the results.
+
+On a parallel execution path, three things happen. First, PLINQ **partitions** the input so pieces of the sequence can be processed independently. Then workers **execute** the filter and render call on those pieces. Finally, PLINQ **collects** the outputs into the form the caller requested. In this example that form is one array. With an iterator, the consumer can receive pieces of the result while workers are still producing them.
+
+Think about what happens to one tile as it goes through those steps. A worker gets a tile description and tests it against the region. If it passes, the same worker can go straight into `RenderTile`. Another worker can be rendering a tile while the first one is still filtering or computing. The calls to `Where` and `Select` describe the order of operations for an element. They can run as a pipeline over the partitions.
+
+*[Show [10 · Sequential and parallel timelines](presentation_images/plinq-10-parallel-workers.png). Trace the single lane in the top chart and the six observed lanes below it.]*
+
+This is a trace of the actual Classroom renderer at ten samples per pixel. Each stripe is a tile, and both runs use the same seconds axis. The sequential query took **12.34 seconds**. The PLINQ query took **2.55 seconds**, including collection of the result array. Six threads rendered tiles in that run. You can also see that they finished at different times.
+
+The worker lanes show what the runtime did in this particular execution. The source and operators affect how PLINQ can partition the input. It can select a sequential strategy for some query shapes. The useful mental model is to think about the independent work, the cost of dividing it up, and what the caller needs back.
+
+*[Show [11 · Load balance](presentation_images/plinq-11-load-balance.png) briefly. Point to the two longest tiles and the finish markers.]*
+
+Here are six measured tile durations arranged into two illustrative schedules. Every worker gets two tiles. Give the same worker both slow tiles and the last lane takes **139 milliseconds**. Split those two tiles across workers and the last lane takes **114 milliseconds**. The reason is the amount of work each worker gets. A count of tiles alone misses that difference.
+
+*[Sources for the runtime model and measured timelines. [Microsoft’s PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq) · [Renderer trace](presentation_images/plinq-renderer-trace.csv)]*
+
+## 8–15 min · Control how much work runs, and stop it
+
+*[Switch to the Classroom app. Leave the sample count at 10. Point to the queries in the sidebar and click **Run sequential**.]*
+
+Let’s run the two queries. They render the same tiles at the same settings. In this first run the worker count stays at one. As new tiles arrive, the window can still update because the query itself is running in the background. Moving that query off the UI thread keeps the window responsive. It still leaves the sequential query with one thread rendering tiles.
+
+*[Wait for the sequential run to finish, then click **Run PLINQ**. Point to the worker count as it changes and to the fingerprint when both runs are available.]*
+
+Now there are several workers contributing tile results to the same image. We’ve changed how the query executes, while the pixels match across the two runs. I’m using the preview to show what the workers do. Later we’ll compare timings with the preview turned off, so drawing on the screen is outside the measurement.
+
+Suppose this is an editor, and the user wants to keep working while the preview renders. I might choose to limit the amount of parallel work this query can do so that the rest of the application has room to run. The query has an option for that.
+
+*[Show [21 · Execution controls](presentation_images/plinq-21-execution-controls.png). In the app, set **Task cap** to **2** and click **Run PLINQ** without changing the sample count. Compare the capped run with the default run in the sidebar.]*
+
+```csharp
+var limited = tiles.AsParallel()
+    .WithDegreeOfParallelism(2)
     .Where(InRegion)
     .Select(RenderTile)
     .ToArray();
 ```
 
-This is LINQ, short for *Language Integrated Query*. In this example, it’s a way of describing work over a collection already in memory. We start with the tile descriptions and end with the rendered tiles.
+`WithDegreeOfParallelism(2)` caps the number of tasks that can process this query concurrently at two. The render settings stayed the same. We can compare the elapsed time and check that the image still matches. The limit is a concurrency setting. The worker count in a trace tells us what happened during that execution, and the scheduler still decides where the work runs.
 
-Read the three operations from top to bottom. `Where` keeps tiles whose bounds intersect the requested region. `Select` runs the renderer for each selected tile and returns its pixels along with its position. `ToArray()` collects all of the results in memory. `InRegion` and `RenderTile` are the two functions the query applies to each tile.
+That distinction matters in an editor. If a render is the only thing running, it may make sense to let PLINQ use its default. If a background preview runs alongside other CPU-heavy work, a smaller cap can be a reasonable trade. I might get a slower preview and a more responsive editing session. The way to evaluate that choice is to measure both the preview and the activity I’m trying to keep responsive.
 
-*[Show [07 · Follow one tile](presentation_images/plinq-07-follow-one-tile.png). Trace T130 from its coordinates to its private pixel buffer and back into the frame.]*
+There’s another editor problem. The user can change the camera before a preview finishes, which makes the current render obsolete. That’s a reason to stop the query before it produces its final array.
 
-For this tile, the renderer receives the scene, the tile bounds, and the render settings. In the simplified CPU ray tracer we’re using for the example, one rendering sample starts by tracing a ray from the camera into the scene to estimate a pixel’s color. With several samples we combine the color estimates. That calculation stays inside `RenderTile`. From the query’s point of view, it’s one function call per tile. The tile result carries its coordinates and the pixel buffer it computed.
-
-The distinction between defining the query and running it matters. If I assign the expression through `Select` to a variable, I’ve described what should happen when the results are requested. At that point the tile rendering is still deferred. `ToArray()` asks for the outputs and runs the work. If we stop our stopwatch before that call, we haven’t measured the rendering.
-
-Notice what the interface tells us about correctness. Each call reads the same scene and settings, writes to its own buffer, and returns a result. It doesn’t need the array index where that result will eventually land. That’s what allows the next change to be so small.
-
-*[References. [Microsoft’s LINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/linq/) · [Introduction to PLINQ](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq)]*
-
-## 9–15 min · Parallel execution and the last tile
-
-*[Show [08 · Sequential LINQ and PLINQ side by side](presentation_images/plinq-08-sequential-vs-plinq.png). Point to the highlighted `.AsParallel()` call.]*
+*[Increase the sample count for this run, start **Run PLINQ**, then click **Reset** while the tiles are coming in. Return the sample selector to 10 and Task cap to Default afterward. Point to the cancellation call in the sidebar query.]*
 
 ```csharp
 var renderedTiles = tiles.AsParallel()
+    .WithCancellation(token)
     .Where(InRegion)
     .Select(RenderTile)
     .ToArray();
 ```
 
-`AsParallel()` switches the following operations to their Parallel LINQ implementations. The input, filter, and tile renderer stay the same. PLINQ can partition the collection, have worker threads process the partitions across CPU cores, and collect their results. It decides how to execute the query and can take a sequential path for some query shapes.
+`WithCancellation` gives PLINQ a cancellation token to observe. **Reset** signals that token. The code inside `RenderTile` checks the same token regularly, so a worker can stop partway through an expensive tile. This is cooperative cancellation. The query infrastructure can respond to the signal, and the function doing the expensive work can respond to it too.
 
-*[Show [10 · Sequential and parallel timelines](presentation_images/plinq-10-parallel-workers.png). Point to the sequential finish marker at 12.34 seconds, then to the six PLINQ worker lanes and their finish marker at 2.55 seconds.]*
+Some tiles may have finished by the time I press **Reset**. The application clears the preview and discards results from that run. This design is easy to cancel because each worker returns a private buffer. If the work was also writing files or updating a database, I’d need to decide what to do with changes already made before the cancellation was observed.
 
-These timelines are from an actual run of each mode with our ten-sample setting. Each stripe is a tile. In the top timeline, one worker renders the tiles in turn. The query finishes in **12.34 seconds**, including result collection.
+*[Teaching reference. [Microsoft’s guide to cancelling a PLINQ query](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/how-to-cancel-a-plinq-query)]*
 
-In the lower timeline, six workers overlap their tile work. The query finishes in **2.55 seconds**. Some workers finish earlier, but the array is only ready once the last worker finishes and the results are collected. These are times from a traced run of each mode. We’ll look at the benchmark medians separately.
+## 15–20 min · Choose which tiles you want back
 
-*[Show [11 · Load balance](presentation_images/plinq-11-load-balance.png). Point to tiles A and B in each schedule, then compare the finish markers at 139 and 114 milliseconds.]*
+*[Show [16 · Tiles in completion order](presentation_images/plinq-16-tiles-in-completion-order.png), then [17 · Assemble by coordinates](presentation_images/plinq-17-assemble-by-coordinates.png).]*
 
-I picked six tiles from the sequential trace. The two slower tiles took **71 and 68 milliseconds**. The other four took between **43 and 47 milliseconds**. Now imagine giving two tiles to each of three workers. If the two slow tiles go to the same worker, that lane takes **139 milliseconds**. Give each slow tile to a different worker and pair it with a faster one, and the longest lane takes **114 milliseconds**. We’ve done the same tile work, but the last worker finishes 25 milliseconds sooner in the second schedule.
+Four results arrive here. The bottom-right tile arrives first. I can put it in the bottom-right corner immediately because the coordinates travel with the pixels. For a complete image, receiving tiles in input order would add a requirement the image assembler can do without.
 
-That’s the distinction between dividing the *input* evenly and dividing the *work* evenly. The tile durations came from the renderer. The two assignments are illustrative, so their finish times show the effect of load balance alone.
+Now change the request. I want a fixed preview containing the first **twelve tiles** in the input’s row-by-row order. Take a moment to decide whether `Take(12)` gives me that same region by itself after `AsParallel()`.
 
-*[Show [12 · An early-finishing tile](presentation_images/plinq-12-early-finishing-tile.png). Point to T48 at the end of the input list, then to its position near the start of the completion list.]*
-
-We’ve also separated two kinds of order. Tiles have a spatial order in the image. They finish in whatever order the work takes. Since each result knows its coordinates, we can assemble the image correctly even if the collection comes back in a different order. Later we’ll see when preserving the original traversal order is worth asking for explicitly.
-
-For now, we’ve established that the renderer *can* do the work in parallel. The next question is whether the timing justifies it.
-
-*[The timelines show measured query times in seconds. The load-balance model uses measured tile durations rounded to milliseconds and excludes scheduling and result collection. [Renderer trace](presentation_images/plinq-renderer-trace.csv) · [Microsoft’s guide to the factors that affect PLINQ speedup](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/understanding-speedup-in-plinq)]*
-
-## 15–23 min · Measuring when PLINQ helps
-
-*[Show [13 · Workloads before timing](presentation_images/plinq-13-workloads-before-timing.png). Keep it on screen for the silent prediction, then switch to the live demo.]*
-
-The benchmark uses a small CPU ray tracer so we can control the amount of work. Both implementations use the same scene, resolution, tile size, and result format. Within each comparison, the sequential and parallel versions also use the same sampling settings. That way, each pair is doing the same rendering job.
-
-In the first comparison, we calculate one sample per pixel. In the second, we take several samples per pixel and average them. Each additional sample does more computation, but it doesn’t change the number of tiles we have to hand out or the size of the final pixel buffers. It’s a way to increase the work within each tile while holding the output size fixed.
-
-Before I show the timings, take a few seconds to decide where you’d expect PLINQ to make a bigger difference. Think about which costs grow with the number of samples and which costs are still there in both runs.
-
-*[Pause briefly for silent predictions. Open the Classroom demo with `render-demo/Run Demo.cmd` before the talk. During the talk, switch to its window, leave the sample count at 10, and click **Run sequential**. Then click **Run PLINQ** without changing the settings. Point to the current tile outline and worker count while tiles are coming in.]*
-
-I’m using ten samples for the live run so we can actually see the completions. In the first run, one worker renders the tiles. In the second, the highlighted tile can jump around the image because different workers are finishing their tiles at different times. Both runs call the same rendering function. At the end, we can check the image fingerprint in the panel.
-
-*[Return from the live demo and show [14 · Benchmark results](presentation_images/plinq-14-benchmark-results.png). Point to the one-sample panel first.]*
-
-Now let’s look at repeated timings with the preview updates turned off. At one sample per pixel, sequential LINQ took **1.50 seconds**, and PLINQ took **0.38 seconds**. Each bar is the median of three runs. The timer covers the query through `ToArray()`, including tile rendering and collecting the array. Putting those tiles into the final image is a separate step, so these numbers represent the time to produce the complete set of rendered tiles.
-
-*[Point to the ten-sample panel. Note the different horizontal scales and use the printed times for the comparison.]*
-
-At ten samples per pixel, sequential LINQ took **13.05 seconds**, and PLINQ took **2.53 seconds**. Dividing the sequential time by the parallel time gives a speedup of **3.95 times** for the first setting and **5.15 times** for the second. The parallel version improved relative to the sequential version as we added samples. That’s consistent with the workers spending more of their time rendering and a smaller share coordinating the work.
-
-*[Show [15 · Tile size and benchmark](presentation_images/plinq-15-tile-size-and-benchmark.png). Point to a 32 × 32 pixel tile in the measured grid.]*
-
-A useful follow-up would be to hold the scene, resolution, and sample count fixed and change the tile size. Smaller tiles give us more pieces of work to distribute, which may help when some image regions are more expensive. They also mean more tile results and more operations to dispatch and collect. Larger tiles reduce how many pieces we have to manage, but a few expensive blocks of pixels can leave a worker busy after the others finish. I’d measure both on the scene I care about.
-
-We assembled each output by tile coordinates and compared every pixel after the timer stopped. The renderer seeds its sample sequence from the pixel position, so it traces the same sample rays regardless of which thread runs the tile. The two versions agreed pixel for pixel in both workloads. The measured difference was in how they executed the work.
-
-*[Benchmark prep. Use a Release build and a single-threaded tile renderer inside both queries. Alternate sequential and parallel runs after warming both up. Prepare the scene and tile list before timing. Keep image assembly, validation, and disk output outside the timed interval. Record CPU, .NET version, dimensions, tile size, and sample counts. [Microsoft’s PLINQ measurement example](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/how-to-measure-plinq-query-performance)]*
-
-## 23–27 min · Ordering and shared state
-
-*[Show [16 · Tiles in completion order](presentation_images/plinq-16-tiles-in-completion-order.png). Point to the bottom-right tile arriving first.]*
-
-Here are four tile results in one possible order.
-
-*[Advance to [17 · Assemble by coordinates](presentation_images/plinq-17-assemble-by-coordinates.png) to show where those four tiles land.]*
-
-I can put each tile in the right place because its location travels with the pixels. For image assembly, I care which tile owns which region. I can accept the results in any order as long as every expected region is present.
-
-Now imagine I’m producing a diagnostic report that’s supposed to list tiles in the same row-by-row order as the input. If that ordering is part of the requirement, I can ask PLINQ to preserve it.
-
-*[Show [18 · Preserve input order with AsOrdered()](presentation_images/plinq-18-asordered-query.png). Point to the highlighted operator and the matching input and result lists.]*
+*[Pause for a silent prediction, then show [22 · Any twelve and the first twelve](presentation_images/plinq-22-ordered-prefix.png). In **Ordering**, run **Any 12 tiles** and then **First 12 tiles**. Compare the tiles on screen and the received IDs. Use [18 · Preserve input order](presentation_images/plinq-18-asordered-query.png) if needed.]*
 
 ```csharp
-var orderedTiles = tiles.AsParallel().AsOrdered()
-    .Where(InRegion)
-    .Select(RenderTile)
-    .ToArray();
+var anyPreview = tiles.AsParallel()
+    .Take(12)
+    .Select(RenderTile);
+
+var fixedPreview = tiles.AsParallel()
+    .AsOrdered()
+    .Take(12)
+    .Select(RenderTile);
 ```
 
-`AsOrdered()` constrains the order in which the query produces results. Workers can still render at the same time. Preserving order can add overhead, so it belongs in the benchmark if the application needs it. In this example, the image can be assembled by coordinates and the diagnostic report can choose its own ordering.
+The unordered query is allowed to choose any twelve tiles. It might happen to choose the same ones in this run. The ordered query guarantees the first twelve tiles in the input. That’s a difference in **which work gets selected**.
 
-*[Show [19 · Shared state](presentation_images/plinq-19-shared-state.png). Start with the shared list on the left, then point to the private buffers on the right.]*
+On the full frame, we lay out twenty tiles per row, starting from the top left. The first twelve form a strip across that row. When the requirement is a fixed strip, I’d compare the IDs returned by the query with those from the sequential version. That gives me a straightforward correctness check. When any twelve are useful for a rough preview, I can leave the ordering unconstrained. If I wanted a particular region regardless of input order, I’d express that region in the filter itself.
 
-Ordering is one concern. Shared mutable state is another. Suppose I change the code so that each call to `RenderTile` adds its output to the same ordinary `List`. Now multiple worker threads can try to update the same list at once. Keeping the scene read-only and returning a private pixel buffer from each call avoids that shared update. PLINQ collects the results, and the next step places them into the frame.
+Once the ordered `Take(12)` has picked the region, I can put `AsUnordered()` after it if the image assembler can accept those same tiles in any order. That keeps the choice of tiles fixed and relaxes the requirement on the rest of the pipeline.
 
-That separation makes the rendering function easier to reason about. I can run a tile on its own with the same inputs and get the same pixels as I would when rendering the full frame. The worker that gets the tile and the order in which it finishes are execution details.
+*[Optionally check **Release order after Take** and repeat **First 12 tiles**. The app verifies that the same set was selected. Point to `Take(12)` before `Select` in the query.]*
 
-*[References. [Order preservation in PLINQ](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/order-preservation-in-plinq) · [Common PLINQ pitfalls](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/potential-pitfalls-with-plinq)]*
+I also put `Take` before the expensive part. We choose a set of tile descriptions first, then render the chosen tiles. This way the query expresses which work has to happen before we start computing pixels.
 
-## 27–30 min · From one frame back to the course
+There are three useful orders here. The tiles have an **input order** in the list. Workers have a **completion order**, based on when they finish. The consumer sees a **result order**, which depends on the query. `AsOrdered()` constrains the result order. The workers can still finish their calculations independently.
 
-*[Return briefly to [03 · Last tile](presentation_images/plinq-03-last-tile.png).]*
+*[Teaching reference. [Microsoft’s PLINQ order-preservation guide](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/order-preservation-in-plinq)]*
 
-At the start, one missing tile kept the frame from being complete.
+## 20–24 min · Decide when the preview gets its first result
 
-*[Advance to [20 · Completed frame and results](presentation_images/plinq-20-completed-frame-and-results.png). Leave it up through the close.]*
+*[Show [23 · Preview delivery](presentation_images/plinq-23-preview-delivery.png). Trace the three events across the top. In the app, select **Preview delivery**, run **Incremental preview**, then **Fully buffered** with the same samples. Point to the first and last tile times.]*
 
-So, should you use PLINQ for image rendering? For a CPU renderer like this one, I’d try it. The tiles are independent, and at ten samples per pixel the parallel version was about five times as fast on this machine, with identical output. If I were using an existing renderer (e.g. Blender’s Cycles can render on a compatible NVIDIA GPU using OptiX), I’d start with its built-in controls. For your own renderer, the way to decide is to measure it on the scenes you actually render.
+Here’s a different question about previews. How long do I have to wait before I can see the first tile? The time when the worker finishes a tile is one event. The time when the query hands that tile to my consumer is another. Painting it in the window is a third. In Execution the preview reports completion from inside the render call. In Preview delivery our consumer enumerates the query. The timer measures when the consumer actually receives each result.
 
-We’ve now seen how to think about that delay. Tiles give us independent work, but the time to produce the full set depends on how that work is distributed and what we pay to organize and collect it.
+```csharp
+var preview = tiles.AsParallel()
+    .WithMergeOptions(ParallelMergeOptions.NotBuffered)
+    .Select(RenderTile);
 
-This is data parallelism on one machine. We apply the same renderer to different pieces of an image using multiple CPU cores. A render farm can use a related decomposition across machines. At that point we also have to decide how to distribute scene data, transfer results, and handle work when a machine fails. PLINQ covers the local query we’ve been looking at today.
+foreach (var tile in preview)
+{
+    RecordTileReceived(tile);
+    QueueTileForPreview(tile);
+}
+```
 
-If I were using PLINQ for a different problem, I’d look for the same three things. First, identify an independent unit of work. Second, define what it means for the parallel result to match the sequential one. Third, measure the complete operation with representative inputs. For our renderer, those answers were a tile, an image reconstructed by coordinates, and the time to produce the full set of tile buffers.
+The second run uses the same query with `FullyBuffered`. `NotBuffered` asks PLINQ to make results available as they arrive, where the query shape supports it. `FullyBuffered` waits until the output is buffered before yielding any tiles. The sidebar shows **time to the first tile received** and **time to the last tile received** for both modes. A preview might benefit from getting the first tile early even when the total time is similar.
 
-The change in the code was one call to `AsParallel()`. The design decision was choosing what to parallelize. The benchmark tells us whether that decision saved time on the workload we actually care about.
+*[Return to image 23 if the audience needs a closer look. Point to `RecordTileReceived` in the example and compare the two first-tile measurements.]*
+
+This is where I’d record the time, as soon as the consumer gets a tile. The next line hands that result to the UI, which paints it in its own time. Imagine the first tile finishes while many others are still running. In the incremental version, the consumer can begin showing useful work. With a fully buffered query, it sees the first tile only once the output is ready to be delivered. Both modes produced the same complete image. In the recorded example, incremental delivery got the first tile after **0.05 seconds**, while fully buffered delivery got its first at **2.49 seconds**. Both received the last tile at around two and a half seconds.
+
+The hint also has limits. If the pipeline first has to sort every result with `OrderBy`, the consumer can’t see the sorted output until the sort has the results it needs. In practice I’d start with the default merge behavior and compare options when time to the first result matters.
+
+*[Teaching reference. [Microsoft’s guide to merge options in PLINQ](https://learn.microsoft.com/dotnet/standard/parallel-programming/merge-options-in-plinq)]*
+
+## 24–27 min · Reduce a frame to one histogram
+
+*[Select **Pixel analysis** and run **LINQ histogram**, then **PLINQ histogram**. Point to the match against the sequential histogram. Show [24 · Histogram reduction](presentation_images/plinq-24-histogram-reduction.png) to trace the partition-local bins and combine step. If asked how the workers avoid interfering, use [19 · Private buffers and shared state](presentation_images/plinq-19-shared-state.png).]*
+
+We’ve used PLINQ to produce an image. We can also use it to answer a question about that image. Suppose I want a histogram of brightness values so I can tell whether a frame has a lot of very dark or very bright pixels. The tiles are already in memory. Each tile can contribute counts to the histogram.
+
+```csharp
+var histogram = cachedTiles.AsParallel().Aggregate(
+    () => new int[256],
+    (bins, tile) => CountPixelsIntoBins(bins, tile),
+    (left, right) => AddBinCounts(left, right),
+    bins => bins);
+```
+
+The first function creates an empty bin array for a partition. The second counts pixels from a tile into its local array and returns that array. The third adds together the partial counts, bin by bin. The last function returns the combined histogram. Each partition can update its own counters while it works. The final combination is just integer addition.
+
+Here’s the same idea with two bins. Suppose one partition counted two dark pixels and one light pixel, and another counted one dark and three light. The combined counts are three dark and four light. A third partition can be combined in any order and the integer counts will still agree. The reduction works because we can summarize each piece independently and combine the summaries. The same structure would work for the total number of pixels above a brightness threshold.
+
+That’s a parallel **reduction**. We go from many tile buffers to one summary. The demo compares every bin with the sequential calculation. The bin counts sum to **230,400 pixels**, the size of this frame. The shorter edge tiles contribute the actual number of pixels they contain.
+
+*[Teaching reference. The PLINQ overview describes the `Aggregate` overload for partition-local accumulation and a final combine step. [Microsoft’s PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq#the-parallelenumerable-class)]*
+
+## 27–30 min · Should you use PLINQ for image rendering?
+
+*[Show [14 · Benchmark results](presentation_images/plinq-14-benchmark-results.png). Point to the one-sample and ten-sample panels in turn. Use the printed times because the horizontal scales differ.]*
+
+Here’s what the benchmark says for this scene. With one sample per pixel, the median was **1.50 seconds** sequentially and **0.38 seconds** with PLINQ. At ten samples per pixel it was **13.05 seconds** and **2.53 seconds**, about a **5.15× speedup**. Each pair rendered identical pixels. The scene and tile count stayed the same. We changed how much calculation each tile did. Those medians come from three runs per mode with live preview updates turned off.
+
+*[Show [20 · Completed frame and results](presentation_images/plinq-20-completed-frame-and-results.png).]*
+
+So, should you use PLINQ for image rendering? For a CPU renderer like this one, I’d try it. The tiles are independent, and the measured speedup makes a good case for it on this workload. If I were using an existing renderer (e.g. Blender Cycles with OptiX), I’d start with its built-in controls. For my own renderer, I’d measure it on the scenes I actually render.
+
+Whatever the workload, ask what the caller needs. Sometimes the goal is the full image as quickly as possible. Sometimes it’s the first useful preview, a particular set of tiles, or the ability to cancel when the input changes. Those requirements tell you which PLINQ options are worth trying and what you should measure.
+
+All of these examples are data parallelism on one machine. Splitting a render across machines adds the problem of distributing the scene, transferring intermediate results, and recovering from failures. Here we kept the scene local so we could see what the query itself controls.
+
+*[Benchmark prep. Warm up both modes and use the same input and settings within each comparison. Time through `ToArray()` with preview updates turned off. Verify pixel equality after timing. If presenting on a different machine, re-run the benchmark and update the figures. [Microsoft’s PLINQ measurement guide](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/how-to-measure-plinq-query-performance)]*
+
+## Backup examples for questions
+
+| If someone asks… | Rendering example |
+|---|---|
+| Can each result be handled directly by a worker? | `ForAll()` can put rendered tiles directly into a thread-safe queue. A UI thread can consume the queue and paint the tiles. The query workers can invoke the action concurrently. |
+| Can only part of the pipeline be parallel? | Use `AsSequential()` before downstream operations that should be executed by a single consumer, such as a diagnostic report writer. Add an ordering requirement separately if the report needs source order. |
+| Does `AsParallel()` guarantee parallel execution? | The default strategy can run some query shapes sequentially. `WithExecutionMode(ParallelExecutionMode.ForceParallelism)` requests a parallel strategy. Measure it on a query where the choice makes a difference. |
+
+*[Backup visuals. [04 · Equal-sized tiles](presentation_images/plinq-04-tile-comparison.png) and [07 · Follow one tile](presentation_images/plinq-07-follow-one-tile.png) explain the rendering workload. [06 · Sequential LINQ query](presentation_images/plinq-06-linq-query.png) gives a larger view of the baseline code. [12 · An early-finishing tile](presentation_images/plinq-12-early-finishing-tile.png) reinforces the distinction between input and completion order. [13 · Workloads before timing](presentation_images/plinq-13-workloads-before-timing.png) shows what changes between the benchmark runs. [15 · Tile size and benchmark](presentation_images/plinq-15-tile-size-and-benchmark.png) supports a follow-up discussion about granularity. [Microsoft’s PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq)]*

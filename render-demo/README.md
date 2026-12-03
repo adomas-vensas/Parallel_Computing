@@ -4,12 +4,16 @@ This Windows demo renders geometry exported from Christophe Seux’s *Classroom*
 
 ## Present it
 
-1. Double-click `Run Demo.cmd`, or run the command below. The preview opens on the published frame.
-2. Select **Run sequential** and watch the tiles appear. The outline marks the most recently displayed tile.
-3. Select **Run PLINQ** with the same sample count. The window shows the elapsed times and a fingerprint for the final pixel buffer. The command-line benchmark checks the two buffers pixel by pixel.
-4. Reveal the separate benchmark chart when the speech calls for measured performance. The preview timings include progress reporting and are useful for the live comparison.
+Double-click `run_demo.cmd` or run the command below. The scenario selector and the active query are in the right sidebar.
 
-Use **Stop / reset** during a run to cancel it and return to the reference frame. When no render is running, use **Reference frame** to return to the original image.
+| Scenario | What to run |
+|---|---|
+| **Execution** | Run sequential LINQ and default PLINQ with the same samples. Set **Task cap** to **2** and rerun PLINQ to compare the times and image fingerprints. During an expensive run, click **Reset** to signal the cancellation token. |
+| **Ordering** | Compare **Any 12 tiles** with **First 12 tiles**. The sidebar lists the zero-based IDs in the order the consumer received them. **Release order after Take** keeps the chosen prefix and relaxes its delivery order. |
+| **Preview delivery** | Compare **Incremental preview** and **Fully buffered**. The app records the first and last tile at the point where the consumer receives each result. |
+| **Pixel analysis** | After a full-frame run, select **LINQ histogram** or **PLINQ histogram**. Both analyze the last completed full frame. The PLINQ result is checked against the sequential bins. |
+
+Use **Reference frame** to return to the published image between runs. The benchmark chart shows timings measured separately with live drawing turned off.
 
 ```powershell
 dotnet run --project .\RenderDemo.csproj -c Release

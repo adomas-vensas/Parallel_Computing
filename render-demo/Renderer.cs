@@ -10,7 +10,8 @@ internal readonly record struct Tile(int X, int Y, int Width, int Height)
     public Rectangle Bounds => new(X, Y, Width, Height);
 }
 internal sealed record TileResult(Tile Bounds, int[] Pixels, int Worker);
-internal sealed record RenderResult(TileResult[] Tiles, TimeSpan Elapsed);
+internal sealed record RenderResult(TileResult[] Tiles, TimeSpan Elapsed,
+    TimeSpan? FirstReceived = null, TimeSpan? LastReceived = null);
 internal sealed record RenderSettings(int Width, int Height, int TileSize, int Samples)
 {
     public static RenderSettings Full => new(640, 360, 32, 10);
@@ -32,7 +33,7 @@ internal sealed class Renderer(Scene scene)
 
     public RenderResult Render(Tile[] tiles, RenderSettings settings, bool parallel,
         Action<TileResult>? progress = null, Rectangle? region = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int? degree = null)
     {
         var renderRegion = region ?? new Rectangle(0, 0, settings.Width, settings.Height);
         bool InRegion(Tile tile) => tile.Bounds.IntersectsWith(renderRegion);
@@ -45,10 +46,85 @@ internal sealed class Renderer(Scene scene)
         }
 
         var timer = Stopwatch.StartNew();
-        var results = parallel
-            ? tiles.AsParallel().WithCancellation(cancellationToken).Where(InRegion).Select(RenderTile).ToArray()
-            : tiles.Where(InRegion).Select(RenderTile).ToArray();
+        if (!parallel)
+            return new RenderResult(tiles.Where(InRegion).Select(RenderTile).ToArray(), timer.Elapsed);
+
+        var query = tiles.AsParallel().WithCancellation(cancellationToken);
+        if (degree is int limit)
+            query = query.WithDegreeOfParallelism(limit);
+        var results = query.Where(InRegion).Select(RenderTile).ToArray();
         return new RenderResult(results, timer.Elapsed);
+    }
+
+    public RenderResult RenderPrefix(Tile[] tiles, RenderSettings settings, int count,
+        bool ordered, bool relaxOrder, Action<TileResult> receive, CancellationToken token)
+    {
+        var query = tiles.AsParallel();
+        if (ordered)
+            query = query.AsOrdered();
+        var selected = query.WithCancellation(token).Take(count);
+        if (ordered && relaxOrder)
+            selected = selected.AsUnordered();
+        return ReceiveTiles(selected, settings, receive, token);
+    }
+
+    public RenderResult RenderWithMerge(Tile[] tiles, RenderSettings settings, ParallelMergeOptions merge,
+        Action<TileResult> receive, CancellationToken token)
+    {
+        var query = tiles.AsParallel().WithCancellation(token).WithMergeOptions(merge);
+        return ReceiveTiles(query, settings, receive, token);
+    }
+
+    private RenderResult ReceiveTiles(ParallelQuery<Tile> query, RenderSettings settings,
+        Action<TileResult> receive, CancellationToken token)
+    {
+        var delivered = new List<TileResult>();
+        var timer = Stopwatch.StartNew();
+        TimeSpan? first = null;
+        TimeSpan? last = null;
+        foreach (var tile in query.Select(tile => RenderPixels(tile, settings, token)))
+        {
+            last = timer.Elapsed;
+            first ??= last;
+            delivered.Add(tile);
+            receive(tile);
+        }
+        return new RenderResult(delivered.ToArray(), timer.Elapsed, first, last);
+    }
+
+    public static int[] Histogram(TileResult[] tiles, bool parallel, CancellationToken token)
+    {
+        if (parallel)
+            return tiles.AsParallel().WithCancellation(token).Aggregate(
+                () => new int[256],
+                (bins, tile) => CountPixelsIntoBins(bins, tile, token),
+                AddBinCounts,
+                bins => bins);
+
+        var bins = new int[256];
+        foreach (var tile in tiles)
+            CountPixelsIntoBins(bins, tile, token);
+        return bins;
+    }
+
+    private static int[] CountPixelsIntoBins(int[] bins, TileResult tile, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        foreach (var pixel in tile.Pixels)
+        {
+            var red = (pixel >> 16) & 255;
+            var green = (pixel >> 8) & 255;
+            var blue = pixel & 255;
+            bins[(77 * red + 150 * green + 29 * blue) >> 8]++;
+        }
+        return bins;
+    }
+
+    private static int[] AddBinCounts(int[] left, int[] right)
+    {
+        for (var index = 0; index < left.Length; index++)
+            left[index] += right[index];
+        return left;
     }
 
     private TileResult RenderPixels(Tile tile, RenderSettings settings, CancellationToken cancellationToken)
