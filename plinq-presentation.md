@@ -2,19 +2,21 @@
 
 *[Speaker notes. This is a 30-minute talk for master’s students, with no C# background assumed. The first 15 minutes are speaker-led. Open the Classroom demo with `render-demo/run_demo.cmd` before the talk. The scenario selector switches between Execution, Ordering, Preview delivery, and Pixel analysis. Start in Execution with 10 samples per pixel and Task cap set to Default.]*
 
-## 0–3 min · One frame, several decisions
+## 0–3 min · Introduction
 
-*[Open on [01 · Partial frame](presentation_images/plinq-01-partial-frame.png), advance through [02 · More tiles](presentation_images/plinq-02-more-tiles.png), then hold on [03 · Last tile](presentation_images/plinq-03-last-tile.png).]*
+*[Show [01 · Partial frame](presentation_images/plinq-01-partial-frame.png).]*
 
-Most of this frame is ready. If I need the complete image, the last tile determines when I’m done. If I’m adjusting the lighting, a few tiles might be enough to tell me whether the change is worth keeping. Those are two different things to ask from the same rendering job.
+Hello. Today I’ll be talking about parallelization in C# with PLINQ. I built a custom image renderer for this presentation, and I’ll use it to show how PLINQ can help CPU-intensive workloads finish faster.
 
-Here’s the whole renderer as far as today’s examples are concerned. We divide the output into rectangles. Each call to `RenderTile` reads the same scene and computes the pixels for one rectangle. It returns a private pixel buffer and the coordinates where that buffer belongs. Another tile can do its work independently. We’ll use that independence throughout the talk.
+*[Advance through [02 · More tiles](presentation_images/plinq-02-more-tiles.png), then briefly show [03 · Last tile](presentation_images/plinq-03-last-tile.png).]*
 
-*[Show [05 · Region and query](presentation_images/plinq-05-region-and-query.png). Point to the selected region and then the three operators beside it.]*
+The renderer takes a 3D scene and splits the output image into tiles. It works out the pixels for each tile and uses its coordinates to put it in the right place. Each tile can be rendered on its own, so several tiles can run at the same time.
 
-In C#, LINQ lets us express the job as a query over the list of tiles. `Where` chooses the tiles in the region I want. `Select` runs the renderer for each selected tile. `ToArray()` asks for the results and collects them. That gives us a baseline with one renderer, one input, and one result we can compare.
+*[Show [05 · Region and query](presentation_images/plinq-05-region-and-query.png).]*
 
-The question today is what PLINQ can give us once we express the work this way. Can I use several cores and still control how many tasks are running? Can I get a useful preview before the whole frame is finished? Can I cancel the query or compute something from the results? We’ll use this same image to answer those questions.
+Here’s how I write that in C#. `Where` picks the tiles I want to render. `Select` calls the rendering function for each tile. `ToArray()` runs the query and gives me the results. With regular LINQ, this query renders the tiles one at a time.
+
+I’ll start by adding `AsParallel()` and showing what happens when we run the same query. Then I’ll show how to limit the number of tasks, stop a render, and control which tiles we get back and when they arrive.
 
 *[Visual source. The opening overlays illustrate tile completion on Christophe Seux’s published Classroom frame. [Blender demo files](https://www.blender.org/download/demo-files/#cycles)]*
 
