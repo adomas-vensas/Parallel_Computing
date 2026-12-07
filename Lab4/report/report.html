@@ -11,100 +11,57 @@
   table { border-collapse: collapse; margin: 6px 0 10px; font-size: 10pt; }
   th, td { border: 1px solid #999; padding: 3px 8px; text-align: right; }
   th { background: #eee; }
-  #table1 table { font-size: 8.5pt; }
-  #table1 th, #table1 td { padding: 2px 5px; }
   figure { margin: 8px 0 14px; page-break-inside: avoid; }
   figcaption { font-size: 10pt; text-align: center; }
   ul { margin-top: 4px; }
-  pre { font-size: 8.5pt; background: #f6f6f6; border: 1px solid #ddd; padding: 6px 8px; white-space: pre-wrap; }
-  .pending { color: #b00; font-weight: bold; }
 </style>
 </head>
 <body>
 
 <h1>Lab 4: Sieve of Eratosthenes with MPI</h1>
-<p>Adomas Vensas, student ID 2525104. Problem 4 (same as in Lab 3), now for a distributed-memory system.
-  Written in C with MPI (OpenMPI), run on the MIF HPC cluster.</p>
+<p>Adomas Vensas, student ID 2525104. Problem 4 (same as in Lab 3). Written in C with MPI.</p>
 
 <h2>1. Problem</h2>
-<p>
-  Find all prime numbers up to N with the Sieve of Eratosthenes: take 2 and cross out all its multiples, then take the next
-  number that is not crossed out and do the same, and so on. The numbers that are left are primes. My program counts them.
-</p>
+<p>Find all prime numbers up to N with the Sieve of Eratosthenes. The program counts them.</p>
 
-<h2>2. How I parallelized it with MPI</h2>
-<p>In MPI every process has its own memory, so the processes cannot share one array and one counter like the threads in Lab 3.
-  The work has to be split so that the processes need to send as little as possible to each other.</p>
+<h2>2. How I parallelized it</h2>
 <ul>
-  <li><b>Small primes:</b> process 0 finds the primes up to &radic;N (for N = 10<sup>11</sup> only 27,293 numbers)
-    and sends them to all processes with <code>MPI_Bcast</code>. This is the only input data that has to be sent.</li>
-  <li><b>Dividing the work:</b> only odd numbers are stored. They are split into equal parts (segments) that fit in the CPU cache.
-    Each part can be sieved on its own using the small primes.</li>
-  <li><b>Giving parts to processes:</b> the parts are dealt out like cards: process <i>r</i> of <i>P</i> takes parts
-    <i>r</i>, <i>r</i>+<i>P</i>, <i>r</i>+2<i>P</i>, &hellip; All parts take about the same time, so every process gets
-    the same amount of work, and nobody has to ask for work (in Lab 3 threads used a shared counter, which is not possible here
-    without sending messages).</li>
-  <li><b>Collecting the result:</b> each process counts primes in its own parts. At the end <code>MPI_Reduce</code> with
-    <code>MPI_SUM</code> adds all the counts on process 0. During the sieving itself no messages are sent at all.</li>
-  <li><b>Time measurement:</b> <code>MPI_Barrier</code> starts all processes together, <code>MPI_Wtime</code> measures the time,
-    and <code>MPI_Reduce</code> with <code>MPI_MAX</code> takes the time of the slowest process. Starting the program
-    (<code>mpirun</code>) is not included.</li>
+  <li><b>Small primes:</b> process 0 finds the primes up to &radic;N and sends them to all processes (<code>MPI_Bcast</code>).</li>
+  <li><b>Dividing the work:</b> the odd numbers up to N are split into equal parts. With P processes, process <i>r</i> takes parts
+    <i>r</i>, <i>r</i>+P, <i>r</i>+2P, &hellip; and sieves them with the small primes.</li>
+  <li><b>Result:</b> each process counts the primes in its parts. <code>MPI_Reduce</code> adds the counts on process 0.
+    No other messages are sent.</li>
 </ul>
-<p>Program: <code>sieve_mpi.c</code>, run as <code>mpirun -n P ./sieve_mpi N segmentSize repeats [-v]</code>.
-  The batch file <code>Lab4.sh</code> reserves 256 processors (<code>#SBATCH -n256</code>), compiles the program and runs it
-  with 1, 2, 4, &hellip;, 256 processes. With <code>-v</code> each process prints what it does, for example:</p>
-<pre id="protocol">[Rank 0] 6 base primes &lt;= 14 sent to 4 processes; 100 odd numbers in 7 segments of 16
-[Rank 0] segment 0: odd numbers 1..31 -&gt; 10 primes, local total 10
-[Rank 0] segment 4: odd numbers 129..159 -&gt; 6 primes, local total 16
-[Rank 0] done, sending local total 16 to rank 0
-[Rank 3] segment 3: odd numbers 97..127 -&gt; 7 primes, local total 7
-[Rank 3] done, sending local total 7 to rank 0
-[Rank 2] segment 2: odd numbers 65..95 -&gt; 6 primes, local total 6
-[Rank 2] segment 6: odd numbers 193..199 -&gt; 3 primes, local total 9
-[Rank 2] done, sending local total 9 to rank 0
-[Rank 1] segment 1: odd numbers 33..63 -&gt; 7 primes, local total 7
-[Rank 1] segment 5: odd numbers 161..191 -&gt; 6 primes, local total 13
-[Rank 1] done, sending local total 13 to rank 0
-Primes &lt;= 200: 46</pre>
 
 <h2>3. Experiment</h2>
-<p id="system">
-  I ran the program on the MIF HPC cluster (partition <code>main</code>). Slurm gave the job 256 processors on 6 nodes
-  (node-26 &hellip; node-31). Each node has 2 &times; Intel Xeon Gold 6252 (2.1 GHz, 24 cores each, 48 cores per node,
-  1 MB L2 cache per core, 35.75 MB L3 cache per processor) and 384 GB of memory. Software: OpenMPI 5.0.8, gcc with <code>-O2</code>.
-  The whole job took 44 minutes.
-</p>
 <p>
-  Each test was run 3 times and the best time was taken. Speedup = time with 1 process / time with P processes,
-  efficiency = speedup / P. All results were checked against the known number of primes &pi;(N).
+  I ran the program on the MIF HPC cluster: 256 processes on 6 nodes, each node with 2 &times; Intel Xeon Gold 6252 (48 cores).
+  The batch file <code>Lab4.sh</code> reserves 256 processors and runs the program with 1, 2, 4, &hellip;, 256 processes.
+  Each test was run 3 times and the best time was taken. Speedup = time with 1 process / time with P processes.
+  All prime counts were correct.
 </p>
 
-<p><b>Test 1.</b> Different N (part size 262,144):</p>
+<p><b>Test 1.</b> Different N (part size 256K):</p>
 <div id="table1"></div>
-<figure><div id="fig1"></div><figcaption>Figure 1. Speedup depending on number of processes (both axes logarithmic). Dashed line = ideal speedup.</figcaption></figure>
-<figure><div id="fig3"></div><figcaption>Figure 2. Efficiency depending on number of processes.</figcaption></figure>
+<figure><div id="fig1"></div><figcaption>Figure 1. Speedup depending on number of processes. Dashed line = ideal speedup.</figcaption></figure>
 
-<p><b>Test 2.</b> Different part (segment) size, <span id="grainN"></span>:</p>
+<p><b>Test 2.</b> Different part size, N = 10<sup>10</sup>:</p>
 <div id="table2"></div>
-<figure><div id="fig2"></div><figcaption>Figure 3. Time depending on part size (both axes logarithmic).</figcaption></figure>
+<figure><div id="fig2"></div><figcaption>Figure 2. Time depending on part size, N = 10<sup>10</sup>.</figcaption></figure>
 
 <h2>4. Conclusions</h2>
-<ul id="conclusions">
-  <li><b>Maximum speedup:</b> 198 times with 256 processes (N = 10<sup>11</sup>): from 134 s to 0.67 s.
-    For N = 10<sup>10</sup> it is 196 times and for N = 10<sup>9</sup> 177 times (from 888 ms to 5 ms).</li>
-  <li><b>How good it is:</b> almost linear up to 8 processes (efficiency 92%) and very good with 16 processes (88%). Between 16 and 32 processes the efficiency
-    drops to about 78%, and then it stays the same all the way to 256 processes.</li>
-  <li><b>Why it is not perfect:</b> the drop happens inside one node, not between nodes. When many cores of one node work at once,
-    they share the memory and L3 cache, and the processor runs at a lower clock speed. Sending data between nodes costs almost
-    nothing, because messages are sent only at the start (small primes) and at the end (counts). For N = 10<sup>9</sup>
-    the program finishes in 5 ms, so the start and the end take a bigger share of the time.</li>
-  <li><b>Part size:</b> 64K&ndash;1M works best. Too small parts (4K) add extra work for every part: each small prime has to be
-    started again in every part, so even 1 process is almost 10 times slower. Too big parts (4M, 16M) do not fit in the
-    1 MB L2 cache, so many processes on one node fight for the shared cache and memory. For 4M the time even stops falling
-    between 4 and 16 processes. With 16M there are only 299 parts, so with 256 processes some processes get 2 parts and
-    others 1. One measurement is noisy: 256K with 256 processes took 91 ms in Test 2 but 52 ms in Test 1.</li>
-  <li><b>Is it scalable:</b> yes. The efficiency stays the same from 32 to 256 processes, and the bigger N is, the better the
-    speedup (177, 196 and 198 times with 256 processes). MPI fits this problem well, because the processes almost never need to talk to each other.</li>
+<ul>
+  <li><b>Maximum speedup:</b> 198 times with 256 processes (N = 10<sup>11</sup>): from 134 s to 0.67 s.</li>
+  <li><b>How good it is:</b> almost linear up to 16 processes (14 times). For N = 10<sup>11</sup>, from 32 to 256 processes the speedup stays
+    at about 78% of the ideal (25 times with 32, 198 times with 256).</li>
+  <li><b>Why it is not perfect:</b> the speedup falls behind between 16 and 32 processes. This is probably because cores of
+    one node share the cache and memory, and the processor runs slower when many cores are busy. Adding more nodes costs
+    almost nothing, because messages are sent only at the start and at the end. For N = 10<sup>9</sup> the run with
+    256 processes takes only 5 ms, so the speedup is lower (177 times).</li>
+  <li><b>Is it scalable:</b> yes. The bigger N is, the better the speedup (177, 196 and 198 times with 256 processes).
+    Part size also matters: 64K&ndash;1M works best (the 91 ms for 256K with 256 processes is one slow run; in Test 1
+    the same run took 52 ms). Too small parts add extra work for every part, too big parts do not fit in the cache,
+    and with 16M there are only 299 parts for 256 processes.</li>
 </ul>
 
 <!-- results.csv produced by Lab4.sh on the cluster -->
@@ -204,31 +161,26 @@ grain,10000000000,16777216,256,1225.536,455052511
 
 <script>
 const rows = document.getElementById('results').textContent.trim().split('\n').slice(1)
-  .map(l => l.split(',')).map(([e, n, s, p, t, c]) => ({ e, n: +n, s: +s, p: +p, t: +t, c: +c }));
+  .map(l => l.split(',')).map(([e, n, s, p, t]) => ({ e, n: +n, s: +s, p: +p, t: +t }));
 const uniq = a => [...new Set(a)].sort((x, y) => x - y);
 const size = rows.filter(r => r.e === 'size'), grain = rows.filter(r => r.e === 'grain');
-const PROCS = uniq(rows.map(r => r.p));
-const SIZES = uniq(size.map(r => r.n));
-const SEGS = uniq(grain.map(r => r.s));
-const GRAIN_N = grain.length ? grain[0].n : 0;
-const time = (set, key, v, p) => (set.find(r => r[key] === v && r.p === p) || {}).t;
+const PROCS = uniq(rows.map(r => r.p)), SIZES = uniq(size.map(r => r.n)), SEGS = uniq(grain.map(r => r.s));
+const MAXP = PROCS[PROCS.length - 1], GRAIN_N = grain[0].n;
+const time = (set, key, v, p) => set.find(r => r[key] === v && r.p === p).t;
 const tSize = (n, p) => time(size, 'n', n, p), tGrain = (s, p) => time(grain, 's', s, p);
-const COLORS = ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#9467bd', '#8c564b', '#e377c2', '#17becf', '#7f7f7f'];
+const COLORS = ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#9467bd'];
 const nHtml = n => `10<sup>${Math.log10(n)}</sup>`;
-const nText = n => '10^' + Math.log10(n);
 const segText = s => s >= 1048576 ? s / 1048576 + 'M' : s / 1024 + 'K';
-const procText = p => p + (p === 1 ? ' process' : ' processes');
 
 function chart(id, o) {
   const W = 640, H = 330, m = { l: 60, r: 130, t: 12, b: 46 };
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
-  const scale = k => k === 'log2' ? Math.log2 : k === 'log10' ? Math.log10 : v => v;
-  const fx = scale(o.xScale), fy = scale(o.yScale);
+  const fx = Math.log2, fy = o.yLog10 ? Math.log10 : Math.log2;
   const X = v => m.l + (fx(v) - fx(o.x[0])) / (fx(o.x[1]) - fx(o.x[0])) * pw;
   const Y = v => m.t + ph - (fy(v) - fy(o.y[0])) / (fy(o.y[1]) - fy(o.y[0])) * ph;
   let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" font-family="Segoe UI, Arial" font-size="12">`;
   o.xTicks.forEach(t => s += `<line x1="${X(t)}" x2="${X(t)}" y1="${m.t}" y2="${m.t + ph}" stroke="#e5e5e5"/><text x="${X(t)}" y="${m.t + ph + 16}" text-anchor="middle">${o.xFmt ? o.xFmt(t) : t}</text>`);
-  o.yTicks.forEach(t => s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(t)}" y2="${Y(t)}" stroke="#e5e5e5"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${o.yFmt ? o.yFmt(t) : t}</text>`);
+  o.yTicks.forEach(t => s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(t)}" y2="${Y(t)}" stroke="#e5e5e5"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${t}</text>`);
   s += `<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="#333"/>`;
   s += `<text x="${m.l + pw / 2}" y="${H - 8}" text-anchor="middle">${o.xLabel}</text>`;
   s += `<text transform="translate(15 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle">${o.yLabel}</text>`;
@@ -242,63 +194,32 @@ function chart(id, o) {
   document.getElementById(id).innerHTML = s + '</svg>';
 }
 
-// Ticks 1, 2, 5, 10, 20, 50, ... covering [lo, hi] for logarithmic time axes.
-function logTicks(lo, hi) {
-  const t = [];
-  for (let d = 10 ** Math.floor(Math.log10(lo)); d <= hi * 10; d *= 10)
-    [1, 2, 5].forEach(k => { if (k * d >= lo && k * d <= hi) t.push(k * d); });
-  return t;
-}
+chart('fig1', {
+  xLabel: 'Processes', yLabel: 'Speedup', x: [1, MAXP], y: [1, MAXP], xTicks: PROCS, yTicks: PROCS,
+  series: [{ name: 'ideal', color: '#555', dashed: true, points: [[1, 1], [MAXP, MAXP]] },
+    ...SIZES.map((n, i) => ({ name: 'N = 10^' + Math.log10(n), color: COLORS[i + 1], points: PROCS.map(p => [p, tSize(n, 1) / tSize(n, p)]) }))]
+});
 
-if (rows.length) {
-  const maxP = PROCS[PROCS.length - 1];
-  const speedups = SIZES.flatMap(n => PROCS.map(p => tSize(n, 1) / tSize(n, p)));
-  const minS = Math.min(1, 2 ** Math.floor(Math.log2(Math.min(...speedups))));
-  const sTicks = [];
-  for (let v = minS; v <= maxP; v *= 2) sTicks.push(v);
-  chart('fig1', {
-    xLabel: 'Processes', yLabel: 'Speedup', xScale: 'log2', yScale: 'log2', x: [1, maxP], y: [minS, maxP],
-    xTicks: PROCS, yTicks: sTicks,
-    series: [{ name: 'ideal', color: '#555', dashed: true, points: [[1, 1], [maxP, maxP]] },
-      ...SIZES.map(n => ({ name: 'N = ' + nText(n), points: PROCS.map(p => [p, tSize(n, 1) / tSize(n, p)]) }))]
-  });
+const shownP = [1, 4, 16, 64, 256].filter(p => PROCS.includes(p));
+chart('fig2', {
+  xLabel: 'Part size', yLabel: 'Time, ms', yLog10: true, x: [SEGS[0] / 1.5, SEGS[SEGS.length - 1] * 1.5], y: [20, 200000],
+  xTicks: SEGS, xFmt: segText, yTicks: [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000],
+  series: shownP.map(p => ({ name: p + (p === 1 ? ' process' : ' processes'), points: SEGS.map(s => [s, tGrain(s, p)]) }))
+});
 
-  chart('fig3', {
-    xLabel: 'Processes', yLabel: 'Efficiency', xScale: 'log2', x: [1, maxP], y: [0, 1.1],
-    xTicks: PROCS, yTicks: [0, 0.2, 0.4, 0.6, 0.8, 1], yFmt: v => Math.round(v * 100) + '%',
-    series: SIZES.map((n, i) => ({ name: 'N = ' + nText(n), color: COLORS[i + 1], points: PROCS.map(p => [p, tSize(n, 1) / tSize(n, p) / p]) }))
-  });
+let t1 = '<table><tr><th rowspan="2">Processes</th>' + SIZES.map(n => `<th colspan="2">N = ${nHtml(n)}</th>`).join('') + '</tr><tr>' +
+  SIZES.map(() => '<th>Time, ms</th><th>Speedup</th>').join('') + '</tr>';
+PROCS.forEach(p => {
+  t1 += `<tr><td>${p}</td>` + SIZES.map(n => `<td>${tSize(n, p).toFixed(1)}</td><td>${(tSize(n, 1) / tSize(n, p)).toFixed(2)}</td>`).join('') + '</tr>';
+});
+document.getElementById('table1').innerHTML = t1 + '</table>';
 
-  const shownP = PROCS.filter(p => [1, 4, 16, 64, 256].includes(p) || p === maxP);
-  const gTimes = grain.map(r => r.t);
-  const yLo = 10 ** Math.floor(Math.log10(Math.min(...gTimes))), yHi = 10 ** Math.ceil(Math.log10(Math.max(...gTimes)));
-  chart('fig2', {
-    xLabel: 'Part size', yLabel: 'Time, ms', xScale: 'log2', yScale: 'log10', x: [SEGS[0] / 1.5, SEGS[SEGS.length - 1] * 1.5], y: [yLo, yHi],
-    xTicks: SEGS, xFmt: segText, yTicks: logTicks(yLo, yHi),
-    series: shownP.map((p, i) => ({ name: procText(p), points: SEGS.map(s => [s, tGrain(s, p)]) }))
-  });
-
-  let t1 = '<table><tr><th rowspan="2">Processes</th>' + SIZES.map(n => `<th colspan="3">N = ${nHtml(n)}</th>`).join('') + '</tr><tr>' +
-    SIZES.map(() => '<th>Time, ms</th><th>Speedup</th><th>Efficiency</th>').join('') + '</tr>';
-  PROCS.forEach(p => {
-    t1 += `<tr><td>${p}</td>` + SIZES.map(n => {
-      const sp = tSize(n, 1) / tSize(n, p);
-      return `<td>${tSize(n, p).toFixed(1)}</td><td>${sp.toFixed(2)}</td><td>${Math.round(sp / p * 100)}%</td>`;
-    }).join('') + '</tr>';
-  });
-  t1 += '<tr><td>Primes</td>' + SIZES.map(n => `<td colspan="3">${size.find(r => r.n === n).c.toLocaleString('en')}</td>`).join('') + '</tr>';
-  document.getElementById('table1').innerHTML = t1 + '</table>';
-
-  document.getElementById('grainN').innerHTML = 'N = ' + nHtml(GRAIN_N);
-  let t2 = `<table><tr><th>Part size</th><th>Parts</th><th>1 process, ms</th><th>${maxP} processes, ms</th><th>Speedup</th></tr>`;
-  SEGS.forEach(s => {
-    const parts = Math.ceil((GRAIN_N + 1) / 2 / s);
-    t2 += `<tr><td>${segText(s)}</td><td>${parts.toLocaleString('en')}</td><td>${tGrain(s, 1).toFixed(1)}</td><td>${tGrain(s, maxP).toFixed(1)}</td><td>${(tGrain(s, 1) / tGrain(s, maxP)).toFixed(2)}</td></tr>`;
-  });
-  document.getElementById('table2').innerHTML = t2 + '</table>';
-} else {
-  ['table1', 'table2'].forEach(id => document.getElementById(id).innerHTML = '<p class="pending">[Results from the cluster are not added yet.]</p>');
-}
+let t2 = `<table><tr><th>Part size</th><th>Number of parts</th><th>1 process, ms</th><th>${MAXP} processes, ms</th><th>Speedup</th></tr>`;
+SEGS.forEach(s => {
+  const parts = Math.ceil(GRAIN_N / 2 / s);
+  t2 += `<tr><td>${segText(s)}</td><td>${parts.toLocaleString('en')}</td><td>${tGrain(s, 1).toFixed(1)}</td><td>${tGrain(s, MAXP).toFixed(1)}</td><td>${(tGrain(s, 1) / tGrain(s, MAXP)).toFixed(2)}</td></tr>`;
+});
+document.getElementById('table2').innerHTML = t2 + '</table>';
 </script>
 </body>
 </html>
