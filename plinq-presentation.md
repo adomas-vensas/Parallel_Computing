@@ -90,16 +90,19 @@ Start with tile #1, at the top left of the list. It arrives first, carrying its 
 
 So far, we’ve looked at where to place each tile after it arrives. Now I want to choose which tiles to render in the first place. For this preview, I want a strip of twelve tiles starting at the top-left corner. The tile list goes across each row from left to right, so the strip I want is tiles **0 through 11**.
 
-*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), switch to **Ordering**, and click **Run** with **Take first 12 in any order** selected. Point to the preview and the tile IDs in the sidebar.]*
+*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), switch to **Ordering**, and click **Run** with **Shuffle and take 12** selected. Point to the scattered tiles and their IDs in the sidebar.]*
 
 ```csharp
+Random.Shared
+  .Shuffle(tiles);
+
 tiles
   .AsParallel()
   .Take(12)
   .Select(RenderTile);
 ```
 
-This query uses `Take(12)` directly on the tile array. Our .NET runtime picks tiles 0 through 11 here, even without `AsOrdered()`. Watch the IDs in the **Received** list to see the order in which the tiles reach the app. Each time is measured in microseconds from the first tile received. The total run time above the list is in seconds.
+I shuffle the tile list first, then use `Take(12)` to choose twelve tiles from it. The shuffle gives us tiles from different parts of the image. `Take(12)` limits how many we render. The **Received** list shows which ones reached the app and when, in microseconds from the first tile. The total run time above the list is in seconds.
 
 *[Select **Take first 12 in input order** and click **Run**. Point to the strip at the top left and the IDs 0 through 11.]*
 
@@ -111,15 +114,13 @@ tiles
   .Select(RenderTile);
 ```
 
-Here I add `AsOrdered()` before `Take(12)`. The query now guarantees that I get tiles 0 through 11 in that order. The workers can finish out of order, and the window can paint several tiles in one update. The list shows the order in which the app received them. If the tile list could be rearranged, I’d select the strip by coordinates.
+For the second run, I start with the original tile list and add `AsOrdered()` before `Take(12)`. Now the **Received** list starts at tile 0 and counts up to tile 11. The workers still render several tiles at once. If tile 5 finishes before tile 4, PLINQ holds it until it can send tile 4 first. The list shows which one the app received first.
 
-I also put `Take` before the expensive part. We choose a set of tile descriptions first, then render the chosen tiles. This way the query expresses which work has to happen before we start computing pixels.
-
-*[Teaching reference. [Microsoft’s PLINQ order-preservation guide](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/order-preservation-in-plinq)]*
+Notice where I put `Take(12)`. It picks the tiles first, then `Select(RenderTile)` renders them. This way we render twelve tiles and skip the other 228. If I changed the order of the list, I’d use the tiles’ coordinates to pick the same strip.
 
 ## 20–24 min · Decide when the preview gets its first result
 
-*[Show [65 · Preview delivery](presentation_images/plinq-65-preview-delivery.png). Trace the three events across the top. Show [30 · DEMO](presentation_images/plinq-30-demo.png), then select **Preview delivery** in the app. At **10 samples per pixel**, select **Incremental preview** and click **Run**. Repeat with **Fully buffered**. Point to the first and last tile times.]*
+*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), then select **Preview delivery** in the app. At **10 samples per pixel**, select **Incremental preview** and click **Run**. Repeat with **Fully buffered**. Point to the first and last tile times.]*
 
 In Ordering, the clock started when the first tile reached the app. Here I want to measure that initial wait, so the clock starts when the query begins. A worker finishes a tile, PLINQ hands the result to the app, and the window paints it. The two times in the sidebar tell us when the app received the first and last tiles.
 
@@ -138,7 +139,7 @@ foreach (var tile in preview)
 
 The second run uses the same query with `FullyBuffered`. `NotBuffered` asks PLINQ to make results available as they arrive, where the query shape supports it. `FullyBuffered` waits until the output is buffered before yielding any tiles. The sidebar shows **time to the first tile received** and **time to the last tile received** for both modes. A preview might benefit from getting the first tile early even when the total time is similar.
 
-*[Return to image 65 if the audience needs a closer look. Point to `RecordTileReceived` in the example and compare the two first-tile measurements.]*
+*[If the difference is hard to see live, show [65 · Preview delivery](presentation_images/backup_images/plinq-65-preview-delivery.png) and compare the recorded first and last tile times side by side.]*
 
 This is where I’d record the time, as soon as the consumer gets a tile. The next line hands that result to the UI, which paints it in its own time. Imagine the first tile finishes while many others are still running. In the incremental version, the consumer can begin showing useful work. With a fully buffered query, it sees the first tile only once the output is ready to be delivered. Both modes produced the same complete image. In the recorded example, incremental delivery got the first tile after **0.05 seconds**, while fully buffered delivery got its first at **2.49 seconds**. Both received the last tile at around two and a half seconds.
 
@@ -148,7 +149,7 @@ The hint also has limits. If the pipeline first has to sort every result with `O
 
 ## 24–27 min · Reduce a frame to one histogram
 
-*[If you returned to the slides, show [30 · DEMO](presentation_images/plinq-30-demo.png) before switching back. In **Pixel analysis**, select **LINQ histogram** and click **Run**. Repeat with **PLINQ histogram**. Point to the match against the sequential histogram. Show [70 · Histogram reduction](presentation_images/plinq-70-histogram-reduction.png) to trace the partition-local bins and combine step. If asked how the workers avoid interfering, use [50 · Private buffers and shared state](presentation_images/plinq-50-shared-state.png).]*
+*[If you returned to the slides, show [30 · DEMO](presentation_images/plinq-30-demo.png) before switching back. In **Pixel analysis**, select **LINQ histogram** and click **Run**. Repeat with **PLINQ histogram**. Point to the match against the sequential histogram. Show [70 · Histogram reduction](presentation_images/plinq-70-histogram-reduction.png) to trace the partition-local bins and combine step. If asked how the workers avoid interfering, use [50 · Private buffers and shared state](presentation_images/backup_images/plinq-50-shared-state.png).]*
 
 We’ve used PLINQ to produce an image. We can also use it to answer a question about that image. Suppose I want a histogram of brightness values so I can tell whether a frame has a lot of very dark or very bright pixels. The tiles are already in memory. Each tile can contribute counts to the histogram.
 

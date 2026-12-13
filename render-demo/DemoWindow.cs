@@ -282,7 +282,7 @@ internal sealed class DemoWindow : Form
     {
         (firstOption.Text, secondOption.Text) = SelectedScenario switch
         {
-            Scenario.Ordering => ("Take first 12 in any order", "Take first 12 in input order"),
+            Scenario.Ordering => ("Shuffle and take 12", "Take first 12 in input order"),
             Scenario.PreviewDelivery => ("Incremental preview", "Fully buffered"),
             Scenario.PixelAnalysis => ("LINQ histogram", "PLINQ histogram"),
             _ => ("Sequential LINQ", "PLINQ")
@@ -305,7 +305,8 @@ internal sealed class DemoWindow : Form
             Scenario.Execution => "tiles\n  .AsParallel()\n  .WithCancellation(token)\n" +
                 (TaskCap is int cap ? $"  .WithDegreeOfParallelism({cap})\n" : "") +
                 "  .Where(InRegion)\n  .Select(RenderTile)\n  .ToArray();",
-            Scenario.Ordering => "tiles\n  .AsParallel()\n" + (second ? "  .AsOrdered()\n" : "") +
+            Scenario.Ordering => (second ? "" : "Random.Shared\n  .Shuffle(tiles);\n\n") +
+                "tiles\n  .AsParallel()\n" + (second ? "  .AsOrdered()\n" : "") +
                 "  .Take(12)\n  .Select(RenderTile);",
             Scenario.PreviewDelivery => "tiles\n  .AsParallel()\n  .WithMergeOptions(\n    ParallelMergeOptions.\n      " +
                 (second ? "FullyBuffered" : "NotBuffered") + ")\n  .Select(RenderTile);\nforeach (var tile in query) …",
@@ -317,6 +318,7 @@ internal sealed class DemoWindow : Form
             Scenario.Execution when second =>
                 [".AsParallel()", ".WithCancellation(", ".WithDegreeOfParallelism("],
             Scenario.Ordering when second => [".AsOrdered()"],
+            Scenario.Ordering => [".Shuffle(tiles)"],
             Scenario.PreviewDelivery => [second ? "FullyBuffered" : "NotBuffered"],
             Scenario.PixelAnalysis when second => ["cachedTiles.AsParallel()", ".Aggregate(", "AddBinCounts,"],
             _ => []
@@ -407,6 +409,8 @@ internal sealed class DemoWindow : Form
         }
 
         var tiles = Renderer.CreateTiles(settings);
+        if (scenario == Scenario.Ordering && !second)
+            Random.Shared.Shuffle(tiles);
         tileCount = scenario == Scenario.Ordering ? PrefixLength : tiles.Length;
         displayed = 0;
         workers.Clear();
