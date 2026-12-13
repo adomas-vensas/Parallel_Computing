@@ -90,7 +90,7 @@ Start with tile #1, at the top left of the list. It arrives first, carrying its 
 
 So far, we’ve looked at where to place each tile after it arrives. Now I want to choose which tiles to render in the first place. For this preview, I want a strip of twelve tiles starting at the top-left corner. The tile list goes across each row from left to right, so the strip I want is tiles **0 through 11**.
 
-*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), switch to **Ordering**, and click **Run** with **Any 12 tiles** selected. Point to the preview and the tile IDs in the sidebar.]*
+*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), switch to **Ordering**, and click **Run** with **Take 12 in any order** selected. Point to the preview and the tile IDs in the sidebar.]*
 
 ```csharp
 tiles
@@ -99,9 +99,9 @@ tiles
   .Select(RenderTile);
 ```
 
-This query uses `Take(12)` directly on the tile array. In this demo, both runs can fill the same strip, so watch the order of the IDs in the **Received** list. The first tile received is the zero point. Each later time is the number of microseconds since that first receipt. The total run time above the list is in seconds.
+This query uses `Take(12)` directly on the tile array. Our .NET runtime picks tiles 0 through 11 here, even without `AsOrdered()`. Watch the IDs in the **Received** list to see the order in which the tiles reach the app. Each time is measured in microseconds from the first tile received. The total run time above the list is in seconds.
 
-*[Select **First 12 in input order** and click **Run**. Point to the strip at the top left and the IDs 0 through 11.]*
+*[Select **Take 12 in input order** and click **Run**. Point to the strip at the top left and the IDs 0 through 11.]*
 
 ```csharp
 tiles
@@ -112,10 +112,6 @@ tiles
 ```
 
 Here I add `AsOrdered()` before `Take(12)`. The query now guarantees that I get tiles 0 through 11 in that order. The workers can finish out of order, and the window can paint several tiles in one update. The list shows the order in which the app received them. If the tile list could be rearranged, I’d select the strip by coordinates.
-
-Once the ordered `Take(12)` has picked the region, I can put `AsUnordered()` after it if the image assembler can accept those same tiles in any order. That keeps the choice of tiles fixed and relaxes the requirement on the rest of the pipeline.
-
-*[Optionally select **First 12, any delivery order** and click **Run**. Point to the strip in the preview and to `Take(12)` before `Select` in the query.]*
 
 I also put `Take` before the expensive part. We choose a set of tile descriptions first, then render the chosen tiles. This way the query expresses which work has to happen before we start computing pixels.
 

@@ -58,14 +58,12 @@ internal sealed class Renderer(Scene scene)
     }
 
     public RenderResult RenderPrefix(Tile[] tiles, RenderSettings settings, int count,
-        bool ordered, bool relaxOrder, Action<TileResult> receive, CancellationToken token)
+        bool ordered, Action<TileResult> receive, CancellationToken token)
     {
         var query = tiles.AsParallel();
         if (ordered)
             query = query.AsOrdered();
         var selected = query.WithCancellation(token).Take(count);
-        if (ordered && relaxOrder)
-            selected = selected.AsUnordered();
         return ReceiveTiles(selected, settings, receive, token);
     }
 

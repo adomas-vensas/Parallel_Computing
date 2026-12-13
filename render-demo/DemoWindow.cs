@@ -31,7 +31,6 @@ internal sealed class DemoWindow : Form
     private readonly Label degreeLabel = MakeLabel("Task cap", 10, Muted);
     private readonly SidebarRadioButton firstOption = new() { Checked = true };
     private readonly SidebarRadioButton secondOption = new();
-    private readonly SidebarRadioButton thirdOption = new();
     private readonly QuerySnippet query = new();
     private readonly Label metrics = MakeLabel("", 14, Accent);
     private readonly Label comparison = MakeLabel("", 11, Muted);
@@ -124,7 +123,7 @@ internal sealed class DemoWindow : Form
 
         scenarioSelect.SelectedIndexChanged += (_, _) => SelectScenario();
         degreeSelect.SelectedIndexChanged += (_, _) => ShowQuery(second: !firstOption.Checked);
-        foreach (var option in new[] { firstOption, secondOption, thirdOption })
+        foreach (var option in new[] { firstOption, secondOption })
         {
             option.CheckedChanged += (_, _) =>
             {
@@ -258,7 +257,7 @@ internal sealed class DemoWindow : Form
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown,
             WrapContents = false, Margin = Padding.Empty
         };
-        queryOptions.Controls.AddRange([firstOption, secondOption, thirdOption]);
+        queryOptions.Controls.AddRange([firstOption, secondOption]);
         content.Controls.Add(queryOptions);
         var degreeRow = Flow();
         degreeRow.Dock = DockStyle.None;
@@ -282,18 +281,17 @@ internal sealed class DemoWindow : Form
 
     private void SelectScenario()
     {
-        (firstOption.Text, secondOption.Text, thirdOption.Text) = SelectedScenario switch
+        (firstOption.Text, secondOption.Text) = SelectedScenario switch
         {
-            Scenario.Ordering => ("Any 12 tiles", "First 12 in input order", "First 12, any delivery order"),
-            Scenario.PreviewDelivery => ("Incremental preview", "Fully buffered", ""),
-            Scenario.PixelAnalysis => ("LINQ histogram", "PLINQ histogram", ""),
-            _ => ("Sequential LINQ", "PLINQ", "")
+            Scenario.Ordering => ("Take 12 in any order", "Take 12 in input order"),
+            Scenario.PreviewDelivery => ("Incremental preview", "Fully buffered"),
+            Scenario.PixelAnalysis => ("LINQ histogram", "PLINQ histogram"),
+            _ => ("Sequential LINQ", "PLINQ")
         };
         degreeSelect.Parent!.Visible = SelectedScenario == Scenario.Execution;
         var ordering = SelectedScenario == Scenario.Ordering;
         comparison.Font = ordering ? orderingTimingsFont : comparisonFont;
         firstOption.Checked = true;
-        thirdOption.Visible = ordering;
         ShowQuery(second: false);
         SetRenderControls(running: false);
         ShowReference();
@@ -309,8 +307,7 @@ internal sealed class DemoWindow : Form
                 (TaskCap is int cap ? $"  .WithDegreeOfParallelism({cap})\n" : "") +
                 "  .Where(InRegion)\n  .Select(RenderTile)\n  .ToArray();",
             Scenario.Ordering => "tiles\n  .AsParallel()\n" + (second ? "  .AsOrdered()\n" : "") +
-                "  .Take(12)\n" + (thirdOption.Checked ? "  .AsUnordered()\n" : "") +
-                "  .Select(RenderTile);",
+                "  .Take(12)\n  .Select(RenderTile);",
             Scenario.PreviewDelivery => "tiles\n  .AsParallel()\n  .WithMergeOptions(\n    ParallelMergeOptions.\n      " +
                 (second ? "FullyBuffered" : "NotBuffered") + ")\n  .Select(RenderTile);\nforeach (var tile in query) …",
             Scenario.PixelAnalysis when second => "cachedTiles.AsParallel()\n  .Aggregate(\n    () => new int[256],\n    CountPixelsIntoBins,\n    AddBinCounts,\n    bins => bins);",
@@ -320,7 +317,7 @@ internal sealed class DemoWindow : Form
         {
             Scenario.Execution when second =>
                 [".AsParallel()", ".WithCancellation(", ".WithDegreeOfParallelism("],
-            Scenario.Ordering when second => [".AsOrdered()", ".AsUnordered()"],
+            Scenario.Ordering when second => [".AsOrdered()"],
             Scenario.PreviewDelivery => [second ? "FullyBuffered" : "NotBuffered"],
             Scenario.PixelAnalysis when second => ["cachedTiles.AsParallel()", ".Aggregate(", "AddBinCounts,"],
             _ => []
@@ -403,7 +400,6 @@ internal sealed class DemoWindow : Form
         var scenario = SelectedScenario;
         var settings = RenderSettings.Full with { Samples = (int)samples.Value };
         var cap = TaskCap;
-        var releaseOrder = scenario == Scenario.Ordering && thirdOption.Checked;
         if (lastSettings != settings)
         {
             lastSettings = settings;
@@ -416,7 +412,7 @@ internal sealed class DemoWindow : Form
         displayed = 0;
         mode = scenario switch
         {
-            Scenario.Ordering => second ? "First 12 tiles" : "Any 12 tiles",
+            Scenario.Ordering => second ? "First 12 tiles" : firstOption.Text,
             Scenario.PreviewDelivery => second ? "Fully buffered" : "Incremental",
             _ => !second ? "Sequential" : cap is int limit ? $"PLINQ cap {limit}" : "PLINQ default"
         };
@@ -455,7 +451,7 @@ internal sealed class DemoWindow : Form
         var result = await Task.Run(() => scenario switch
         {
             Scenario.Ordering => renderer.RenderPrefix(tiles, settings, PrefixLength,
-                second, releaseOrder, ReceiveOrderingTile, token),
+                second, ReceiveOrderingTile, token),
             Scenario.PreviewDelivery => renderer.RenderWithMerge(tiles, settings,
                 second ? ParallelMergeOptions.FullyBuffered : ParallelMergeOptions.NotBuffered,
                 ReceiveTile, token),
