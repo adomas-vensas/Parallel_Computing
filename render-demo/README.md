@@ -13,7 +13,7 @@ Double-click `run_demo.cmd` or run the command below. The scenario selector and 
 | **Preview delivery** | Compare **Incremental preview** and **Fully buffered**. The app records the first and last tile at the point where the consumer receives each result. |
 | **Pixel analysis** | After a full-frame run, select **LINQ histogram** or **PLINQ histogram**. Both analyze the last completed full frame. The PLINQ result is checked against the sequential bins. |
 
-Use **Reference frame** to return to the bundled C# render between runs. The benchmark chart shows timings measured separately with live drawing turned off.
+Use **Reset** to return to the bundled C# render between runs. The benchmark chart shows timings measured separately with live drawing turned off.
 
 ```powershell
 dotnet run --project .\RenderDemo.csproj -c Release

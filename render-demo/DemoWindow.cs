@@ -24,7 +24,6 @@ internal sealed class DemoWindow : Form
     private readonly Button firstAction = MakeButton("Run sequential");
     private readonly Button secondAction = MakeButton("Run PLINQ");
     private readonly Button stopReset = MakeButton("Reset");
-    private readonly Button showReference = MakeButton("Reference frame");
     private readonly Font stopButtonBold = new("Segoe UI", 10, FontStyle.Bold);
     private readonly ComboBox scenarioSelect = Choice(271, "Execution", "Ordering", "Preview delivery", "Pixel analysis");
     private readonly ComboBox degreeSelect = Choice(96, "Default", "1", "2", "4");
@@ -90,12 +89,8 @@ internal sealed class DemoWindow : Form
         samples.Margin = new Padding(4, 7, 0, 0);
         runControls.Controls.Add(samples);
 
-        var previewControls = Flow();
-        previewControls.AutoSize = true;
-        previewControls.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        showReference.Margin = new Padding(0, 2, 0, 8);
-        previewControls.Controls.AddRange([stopReset, showReference]);
-        toolbar.Controls.Add(previewControls, 1, 0);
+        stopReset.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        toolbar.Controls.Add(stopReset, 1, 0);
 
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -111,8 +106,6 @@ internal sealed class DemoWindow : Form
         firstAction.Click += async (_, _) => await RunAsync(second: false);
         secondAction.Click += async (_, _) => await RunAsync(second: true);
         stopReset.Click += (_, _) => StopOrReset();
-        stopReset.EnabledChanged += (_, _) => stopReset.Font = stopReset.Enabled ? stopButtonBold : Font;
-        showReference.Click += (_, _) => ShowReference();
         FormClosing += (_, _) => activeRender?.Cancel();
         FormClosed += (_, _) =>
         {
@@ -218,16 +211,19 @@ internal sealed class DemoWindow : Form
 
     private void StopOrReset()
     {
-        activeRender?.Cancel();
-        refresh.Stop();
-        wallClock.Stop();
-        completed.Clear();
-        executionResults.Clear();
-        deliveryResults.Clear();
+        if (activeRender is not null)
+        {
+            activeRender.Cancel();
+            refresh.Stop();
+            wallClock.Stop();
+            completed.Clear();
+            executionResults.Clear();
+            deliveryResults.Clear();
+            stopReset.Enabled = false;
+        }
         ShowReference();
         frame?.Dispose();
         frame = null;
-        stopReset.Enabled = false;
         if (activeRender is not null)
             metrics.Text = "Stopping…";
     }
@@ -265,6 +261,7 @@ internal sealed class DemoWindow : Form
             {
                 refresh.Stop();
                 wallClock.Stop();
+                metrics.AutoSize = comparison.AutoSize = true;
                 SetRenderControls(running: false);
             }
         }
@@ -299,8 +296,12 @@ internal sealed class DemoWindow : Form
         using (var graphics = Graphics.FromImage(frame))
             graphics.Clear(Color.FromArgb(29, 42, 55));
         preview.ShowFrame(frame, settings);
+        // Keep timer-driven text changes out of the scenario selector's layout.
+        metrics.AutoSize = comparison.AutoSize = false;
+        metrics.Size = new Size(comparison.MaximumSize.Width, metrics.Font.Height + 4);
+        comparison.Size = new Size(comparison.MaximumSize.Width, 2 * comparison.Font.Height + 4);
         metrics.Text = mode;
-        comparison.Text = "";
+        comparison.Text = $"0 / {tileCount} tiles · Workers seen: 0";
         ShowSettings(settings);
         wallClock.Restart();
         refresh.Start();
@@ -406,11 +407,14 @@ internal sealed class DemoWindow : Form
 
     private void ShowProgress()
     {
+        if (frame is null)
+            return;
+
         var changed = false;
         while (completed.TryDequeue(out var result))
         {
             var tile = result.Bounds;
-            var data = frame!.LockBits(tile.Bounds, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            var data = frame.LockBits(tile.Bounds, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
             try
             {
                 for (var row = 0; row < tile.Height; row++)
@@ -428,9 +432,11 @@ internal sealed class DemoWindow : Form
         }
 
         metrics.Text = $"{mode} · {Seconds(wallClock.Elapsed)}";
-        comparison.Text = $"{displayed} / {tileCount} tiles · Workers seen: {workers.Count}";
         if (changed)
+        {
+            comparison.Text = $"{displayed} / {tileCount} tiles · Workers seen: {workers.Count}";
             preview.Invalidate();
+        }
     }
 
     private static string Seconds(TimeSpan elapsed) => FormattableString.Invariant($"{elapsed.TotalSeconds:F2} s");
@@ -444,8 +450,8 @@ internal sealed class DemoWindow : Form
         firstAction.Enabled = secondAction.Enabled = !running && (!analysis || cachedFrame.HasValue);
         samples.Enabled = !running && !analysis;
         scenarioSelect.Enabled = degreeSelect.Enabled = relaxOrder.Enabled = !running;
-        showReference.Enabled = !running && reference is not null;
-        stopReset.Enabled = running;
+        stopReset.Enabled = running || reference is not null;
+        stopReset.Font = running ? stopButtonBold : Font;
     }
 
     private static ComboBox Choice(int width, params string[] choices)
