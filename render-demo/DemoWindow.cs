@@ -51,7 +51,6 @@ internal sealed class DemoWindow : Form
     private (TileResult[] Tiles, RenderSettings Settings)? cachedFrame;
     private int tileCount;
     private int displayed;
-    private string mode = "";
     private RenderSettings? lastSettings;
 
     private Scenario SelectedScenario => (Scenario)scenarioSelect.SelectedIndex;
@@ -410,12 +409,6 @@ internal sealed class DemoWindow : Form
         var tiles = Renderer.CreateTiles(settings);
         tileCount = scenario == Scenario.Ordering ? PrefixLength : tiles.Length;
         displayed = 0;
-        mode = scenario switch
-        {
-            Scenario.Ordering => second ? "First 12 tiles" : firstOption.Text,
-            Scenario.PreviewDelivery => second ? "Fully buffered" : "Incremental",
-            _ => !second ? "Sequential" : cap is int limit ? $"PLINQ cap {limit}" : "PLINQ default"
-        };
         workers.Clear();
         completed.Clear();
         orderingTiles.Clear();
@@ -429,7 +422,7 @@ internal sealed class DemoWindow : Form
         metrics.Size = new Size(comparison.MaximumSize.Width, metrics.Font.Height + 4);
         var comparisonLines = scenario == Scenario.Ordering ? PrefixLength + 2 : 2;
         comparison.Size = new Size(comparison.MaximumSize.Width, comparisonLines * comparison.Font.Height + 4);
-        metrics.Text = mode;
+        ShowRenderTime(TimeSpan.Zero);
         if (scenario == Scenario.Ordering)
             ShowOrderingTimings();
         else
@@ -462,7 +455,7 @@ internal sealed class DemoWindow : Form
             return;
         refresh.Stop();
         ShowProgress();
-        metrics.Text = $"{mode} · {Seconds(result.Elapsed)}";
+        ShowRenderTime(result.Elapsed);
 
         if (scenario == Scenario.Ordering)
             return;
@@ -472,7 +465,7 @@ internal sealed class DemoWindow : Form
         if (scenario == Scenario.PreviewDelivery)
             ShowDeliveryResult(second, (result.FirstReceived!.Value, result.LastReceived!.Value, hash));
         else
-            ShowExecutionResult(second && cap.HasValue, (result.Elapsed, hash));
+            ShowExecutionResult(second, cap, (result.Elapsed, hash));
     }
 
     private static int TileIndex(Tile tile, RenderSettings settings)
@@ -493,12 +486,13 @@ internal sealed class DemoWindow : Form
         comparison.Text = string.Join("\n", rows);
     }
 
-    private void ShowExecutionResult(bool capped, (TimeSpan Elapsed, string Hash) result)
+    private void ShowExecutionResult(bool parallel, int? cap, (TimeSpan Elapsed, string Hash) result)
     {
-        if (capped)
+        if (parallel && cap.HasValue)
             foreach (var key in executionResults.Keys.Where(key => key.StartsWith("PLINQ cap")).ToArray())
                 executionResults.Remove(key);
-        executionResults[mode] = result;
+        var label = !parallel ? "Sequential" : cap is int limit ? $"PLINQ cap {limit}" : "PLINQ default";
+        executionResults[label] = result;
         var rows = executionResults.Select(item => $"{item.Key}  {Seconds(item.Value.Elapsed)}").ToList();
         if (executionResults.Count > 1)
             rows.Add(executionResults.Values.All(value => value.Hash == result.Hash) ? "Images match" : "Image mismatch");
@@ -536,9 +530,8 @@ internal sealed class DemoWindow : Form
             return;
 
         preview.ShowHistogram(result.Bins);
-        metrics.Text = parallel ? "PLINQ histogram" : "LINQ histogram";
-        comparison.Text = $"{result.Bins.Sum():N0} pixels · {result.Bins.Length} bins\n" +
-            $"{result.Elapsed.TotalMilliseconds:F2} ms from cached tiles" +
+        metrics.Text = FormattableString.Invariant($"Time Elapsed · {result.Elapsed.TotalMilliseconds:F2} ms");
+        comparison.Text = $"{result.Bins.Sum():N0} pixels · {result.Bins.Length} bins" +
             (parallel ? result.Matches ? "\nMatches sequential" : "\nHistogram mismatch" : "");
     }
 
@@ -579,7 +572,7 @@ internal sealed class DemoWindow : Form
             changed = true;
         }
 
-        metrics.Text = $"{mode} · {Seconds(wallClock.Elapsed)}";
+        ShowRenderTime(wallClock.Elapsed);
         if (changed)
         {
             if (orderingSettings is null)
@@ -589,6 +582,8 @@ internal sealed class DemoWindow : Form
             preview.Invalidate();
         }
     }
+
+    private void ShowRenderTime(TimeSpan elapsed) => metrics.Text = $"Time Elapsed · {Seconds(elapsed)}";
 
     private static string Seconds(TimeSpan elapsed) => FormattableString.Invariant($"{elapsed.TotalSeconds:F2} s");
 
