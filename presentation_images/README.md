@@ -4,8 +4,8 @@ The PNGs are full-slide 1920 × 1080 images. The [speaking script](../plinq-pres
 
 | Time | Images and demo cues |
 |---|---|
-| **0–3 min** | [1 · Title slide](plinq-1-title.png) → [5 · Partial frame](plinq-5-partial-frame.png) → [15 · Region and query](plinq-15-region-and-query.png). |
-| **3–8 min** | [20 · LINQ next to PLINQ](plinq-20-sequential-vs-plinq.png) → [25 · How PLINQ runs the tile query](plinq-25-partition-execute-collect.png). |
+| **0–3 min** | [1 · Title slide](plinq-1-title.png) → [5 · Partial frame](plinq-5-partial-frame.png). |
+| **3–8 min** | [20 · Sequential LINQ and PLINQ](plinq-20-sequential-vs-plinq.png) → [25 · How PLINQ runs the tile query](plinq-25-partition-execute-collect.png). |
 | **8–15 min** | Show [30 · DEMO](plinq-30-demo.png), then run sequential and default PLINQ in **Execution**. Show [55 · Execution controls](plinq-55-execution-controls.png), show [30 · DEMO](plinq-30-demo.png) again, then repeat with Task cap set to **2**. Start a heavier run and cancel it with **Reset**. |
 | **15–20 min** | [45 · Put them back by coordinates](plinq-45-assemble-by-coordinates.png). After the silent prediction, show [60 · Any twelve and the first twelve](plinq-60-ordered-prefix.png) and use [30 · DEMO](plinq-30-demo.png) before running both **Ordering** actions. |
 | **20–24 min** | [65 · Preview delivery](plinq-65-preview-delivery.png) → [30 · DEMO](plinq-30-demo.png). Run **Incremental preview** and **Fully buffered**, comparing the first and last tile times. |

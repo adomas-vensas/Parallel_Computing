@@ -4,37 +4,39 @@
 
 *[Show [1 · Title slide](presentation_images/plinq-1-title.png) during the greeting.]*
 
-Hello. Today I’ll be talking about parallelization in C# with PLINQ. I built a CPU renderer for this presentation. It renders a simplified version of Christophe Seux’s *Classroom*, the same scene you’ll see in the live demo and in the benchmark.
+Hello. Today I’ll be talking about parallelization in C# with PLINQ. I built a CPU renderer for this presentation. It renders a simplified version of a classroom which I took from one of Blender's learning materials and simplified a little bit. I will use it to show the demo as well as measure the benchmarks for rendering.
 
 *[Advance to [5 · Partial frame](presentation_images/plinq-5-partial-frame.png).]*
 
 The renderer splits the 640 × 360 frame into 240 tiles. The dark tiles are still unfinished at this point in a recorded PLINQ run. When a tile finishes, its coordinates tell us where to put its pixels. Each tile can be rendered on its own, so several tiles can run at the same time.
 
-*[Show [15 · Region and query](presentation_images/plinq-15-region-and-query.png).]*
+## 3–8 min · How LINQ and PLINQ render the same tiles
 
-Here’s how I write that in C#. `Where` picks the tiles I want to render. `Select` calls the rendering function for each tile. `ToArray()` runs the query and gives me the results. With regular LINQ, this query renders the tiles one at a time.
+*[Show [20 · Sequential LINQ and PLINQ](presentation_images/plinq-20-sequential-vs-plinq.png). Point to the outlined region on the left, then walk through the upper query. Point to `AsParallel()` in the lower query.]*
 
-## 3–8 min · What happens when a PLINQ query runs?
-
-*[Show [20 · Sequential LINQ and PLINQ](presentation_images/plinq-20-sequential-vs-plinq.png). Point to `AsParallel()`, then to the unchanged filter and render calls.]*
+Suppose I only want to render a region of the image. I start with the list of tiles and use LINQ to describe what to do with them. `Where(InRegion)` keeps the tiles that overlap the region. `Select(RenderTile)` turns each of those tiles into a result containing its pixels and coordinates.
 
 ```csharp
-var query = tiles.AsParallel()
+var sequential = tiles
     .Where(InRegion)
     .Select(RenderTile);
 
-var renderedTiles = query.ToArray();
+var parallel = tiles.AsParallel()
+    .Where(InRegion)
+    .Select(RenderTile);
 ```
 
-`AsParallel()` tells PLINQ it can run the work on several threads. `Where` picks the tiles and `Select` describes how to render them. So far, I’ve only described the work. When I call `ToArray()`, the query runs and collects the rendered tiles.
+Both queries wait until I ask for results. That’s called **deferred execution**. When I call `sequential.ToArray()`, LINQ walks through the source list in order. It checks the first tile with `Where`. If it passes, LINQ calls `RenderTile` and collects the result before moving to the next tile. If it fails, LINQ skips that tile. I get the array when the whole query finishes.
+
+In the lower block, `AsParallel()` switches to PLINQ. The filter and the rendering function stay the same. When I call `parallel.ToArray()`, PLINQ can have several workers running those same steps at once.
 
 *[Show [25 · How PLINQ runs the tile query](presentation_images/plinq-25-partition-execute-collect.png). First point across the three stages, then follow one worker’s row through Where and Select.]*
 
-When this query runs in parallel, PLINQ splits the tiles into groups called **partitions**. Workers process those groups at the same time. `ToArray()` collects all the finished tiles in one array. With `foreach`, we can start receiving tiles while others are still rendering.
+PLINQ splits the source into groups called **partitions**. Each worker goes through the tiles in its group, checking each one and rendering the ones that pass. While one worker renders a tile, another can be working on a different tile. PLINQ gathers the results into one array, and the call returns when the array is complete.
 
-Here’s what one worker does. `Where` checks if a tile is in the region. If it is, `Select` calls the renderer. One worker can be rendering a tile while another checks a different one. Each worker goes through those steps at its own pace.
+Splitting the work and gathering the results both take time. If each tile is expensive to render, doing several at once can save more time than PLINQ spends coordinating the work. Let’s see what happens with this renderer.
 
-*[Teaching reference. [Microsoft Learn PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq)]*
+*[Teaching references. [Microsoft Learn LINQ overview](https://learn.microsoft.com/en-us/dotnet/csharp/linq/get-started/introduction-to-linq-queries) and [PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq)]*
 
 ## 8–15 min · Control how much work runs, and stop it
 
