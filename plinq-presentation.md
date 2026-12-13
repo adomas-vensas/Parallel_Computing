@@ -1,7 +1,5 @@
 # Parallel LINQ in C#: What Can You Do With a Parallel Query?
 
-*[Speaker notes. This is a 30-minute talk for master’s students, with no C# background assumed. The first 15 minutes are speaker-led. Open the Classroom demo with `render-demo/run_demo.cmd` before the talk. The scenario selector switches between Execution, Ordering, Preview delivery, and Pixel analysis. Start in Execution with 10 samples per pixel and Task cap set to Default.]*
-
 ## 0–3 min · Introduction
 
 *[Show [1 · Title slide](presentation_images/plinq-1-title.png) during the greeting.]*

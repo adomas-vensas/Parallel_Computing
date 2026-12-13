@@ -67,37 +67,45 @@ internal sealed class DemoWindow : Form
 
         var root = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, Padding = new Padding(24, 16, 24, 16), ColumnCount = 1, RowCount = 2
+            Dock = DockStyle.Fill, Padding = new Padding(24, 16, 24, 6), ColumnCount = 1, RowCount = 2
         };
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 55));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 45));
         Controls.Add(root);
 
         var toolbar = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty
+            Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1, Margin = Padding.Empty
         };
+        for (var column = 0; column < 4; column++)
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         root.Controls.Add(toolbar, 0, 1);
 
-        var runControls = Flow();
-        toolbar.Controls.Add(runControls, 0, 0);
-        runControls.Controls.AddRange([firstAction, secondAction]);
-        runControls.Controls.Add(MakeLabel("Samples per pixel", 11, Muted));
+        toolbar.Controls.Add(firstAction, 0, 0);
+        toolbar.Controls.Add(secondAction, 1, 0);
+        var samplesLabel = MakeLabel("Samples per pixel", 11, Muted);
+        samplesLabel.Anchor = AnchorStyles.Left;
+        toolbar.Controls.Add(samplesLabel, 2, 0);
         samples.Value = RenderSettings.Full.Samples;
-        samples.Margin = new Padding(4, 7, 0, 0);
-        runControls.Controls.Add(samples);
+        samples.Anchor = AnchorStyles.Left;
+        samples.Margin = new Padding(4, 0, 0, 0);
+        toolbar.Controls.Add(samples, 3, 0);
 
-        stopReset.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        toolbar.Controls.Add(stopReset, 1, 0);
+        stopReset.Anchor = AnchorStyles.Right;
+        stopReset.Margin = Padding.Empty;
+        toolbar.Controls.Add(stopReset, 5, 0);
 
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 325));
+        var sidebar = Sidebar();
         body.Controls.Add(preview, 0, 0);
-        body.Controls.Add(Sidebar(), 1, 0);
+        body.Controls.Add(sidebar, 1, 0);
         root.Controls.Add(body, 0, 0);
+        toolbar.Padding = new Padding(body.Margin.Left + preview.Margin.Left, 0,
+            body.Margin.Right + sidebar.Margin.Right, 0);
 
         scenarioSelect.SelectedIndexChanged += (_, _) => SelectScenario();
         degreeSelect.SelectedIndexChanged += (_, _) => ShowQuery(second: true);
@@ -476,7 +484,7 @@ internal sealed class DemoWindow : Form
         {
             Text = text, Size = new Size(152, 37), FlatStyle = FlatStyle.Flat,
             BackColor = Panel, ForeColor = Color.White, UseVisualStyleBackColor = false,
-            Margin = new Padding(0, 2, 12, 8)
+            Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 12, 0)
         };
         button.FlatAppearance.BorderColor = Color.FromArgb(64, 82, 103);
         button.FlatAppearance.MouseOverBackColor = Color.FromArgb(31, 42, 56);
