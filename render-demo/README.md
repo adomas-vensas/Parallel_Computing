@@ -1,6 +1,6 @@
 # Classroom rendering demo
 
-This Windows demo renders geometry exported from Christophe Seux’s *Classroom* scene with a small C# CPU ray tracer. The reference view shows the published Blender frame. The live render uses the original viewpoint, selected meshes, and simplified materials and lighting.
+This Windows demo renders a simplified version of Christophe Seux’s *Classroom* with a small C# CPU ray tracer. The reference frame, live demo, and presentation visuals all use this renderer’s output. The scene uses the original camera viewpoint, selected meshes, and simplified materials and lighting.
 
 ## Present it
 
@@ -13,7 +13,7 @@ Double-click `run_demo.cmd` or run the command below. The scenario selector and 
 | **Preview delivery** | Compare **Incremental preview** and **Fully buffered**. The app records the first and last tile at the point where the consumer receives each result. |
 | **Pixel analysis** | After a full-frame run, select **LINQ histogram** or **PLINQ histogram**. Both analyze the last completed full frame. The PLINQ result is checked against the sequential bins. |
 
-Use **Reference frame** to return to the published image between runs. The benchmark chart shows timings measured separately with live drawing turned off.
+Use **Reference frame** to return to the bundled C# render between runs. The benchmark chart shows timings measured separately with live drawing turned off.
 
 ```powershell
 dotnet run --project .\RenderDemo.csproj -c Release
@@ -49,7 +49,7 @@ Within each row, the complete images matched pixel for pixel in all runs. The pr
 ## Scene files
 
 - `Assets/classroom.obj` and `Assets/classroom.mtl` contain the exported meshes and simplified palette. `Assets/camera.json` contains the original camera transform and field of view.
-- `Assets/classroom-reference.png` is the published reference image. *Classroom* by Christophe Seux is listed as CC0 on the [official Blender demo page](https://www.blender.org/download/demo-files/#cycles). The bundled image is from the [Wikimedia Commons file page](https://commons.wikimedia.org/wiki/File:Blender_render_(Blender_classroom_demo).png).
+- `Assets/classroom-render.png` is the bundled snapshot at 10 samples per pixel. Use `--snapshot Assets/classroom-render.png 10` with the command above to regenerate it. *Classroom* by Christophe Seux is listed as CC0 on the [official Blender demo page](https://www.blender.org/download/demo-files/#cycles).
 - The original download is available locally at `.local/classroom.zip` and from the [official Blender archive](https://download.blender.org/demo/test/classroom.zip). Extract it with its `assets` and `textures` folders alongside `classroom.blend`.
 
 To regenerate the export, run the bundled Python script through Blender in background mode. Substitute the absolute paths for Blender and the extracted scene.

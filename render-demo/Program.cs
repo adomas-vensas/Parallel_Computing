@@ -21,7 +21,7 @@ internal static class Program
                 throw new ArgumentException("Use --benchmark [runs] [samples] or --snapshot <image.png> [samples].");
 
             ApplicationConfiguration.Initialize();
-            Application.Run(new DemoWindow(renderer, Path.Combine(assets, "classroom-reference.png")));
+            Application.Run(new DemoWindow(renderer, Path.Combine(assets, "classroom-render.png")));
             return 0;
         }
         catch (Exception exception)
