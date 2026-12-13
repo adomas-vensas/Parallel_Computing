@@ -11,7 +11,7 @@ Double-click `run_demo.cmd` or run the command below. Choose a scenario and a qu
 | **Execution** | Compare **Sequential LINQ** and **PLINQ** with the same samples. Set **Task cap** to **2** and rerun PLINQ to compare the times and image fingerprints. During an expensive run, click **Reset** to signal the cancellation token. |
 | **Ordering** | Compare **Take first 12 in any order** with **Take first 12 in input order**. The ordered option guarantees that tiles 0 through 11 arrive in that order. The sidebar lists each tile and its receipt time in microseconds since the first tile arrived. |
 | **Merge Options** | Compare **Incremental preview** and **Fully buffered**. The app records the first and last tile at the point where the consumer receives each result. |
-| **Pixel analysis** | After a full-frame run, select **LINQ histogram** or **PLINQ histogram**. Both analyze the last completed full frame. The PLINQ result is checked against the sequential bins. |
+| **Pixel analysis** | Select **LINQ histogram** or **PLINQ histogram**. Both use the last completed full render, or the bundled frame on a fresh launch. The PLINQ result is checked against the sequential bins. |
 
 Use **Reset** to return to the bundled C# render between runs. The benchmark chart shows timings measured separately with live drawing turned off.
 

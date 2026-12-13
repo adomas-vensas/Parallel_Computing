@@ -55,6 +55,7 @@ internal sealed class DemoWindow : Form
 
     private Scenario SelectedScenario => (Scenario)scenarioSelect.SelectedIndex;
     private int? TaskCap => degreeSelect.SelectedIndex == 0 ? null : int.Parse((string)degreeSelect.SelectedItem!);
+    private bool CanAnalyze => cachedFrame.HasValue || reference is not null;
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -331,7 +332,7 @@ internal sealed class DemoWindow : Form
         preview.ShowFrame(reference, null);
         renderDetails.Text = "";
         metrics.Text = SelectedScenario == Scenario.PixelAnalysis
-            ? cachedFrame.HasValue ? "Frame ready for analysis" : "Render a full frame first"
+            ? CanAnalyze ? "Frame ready for analysis" : "Render a full frame first"
             : "Ready to render";
         comparison.Text = "";
     }
@@ -514,7 +515,7 @@ internal sealed class DemoWindow : Form
 
     private async Task AnalyzeAsync(bool parallel, CancellationToken token)
     {
-        var cached = cachedFrame!.Value;
+        var cached = cachedFrame ??= ReadReferenceFrame(reference!);
         metrics.Text = "Counting cached pixels…";
         comparison.Text = "";
         ShowSettings(cached.Settings);
@@ -534,6 +535,31 @@ internal sealed class DemoWindow : Form
         metrics.Text = FormattableString.Invariant($"Time Elapsed · {result.Elapsed.TotalMilliseconds:F2} ms");
         comparison.Text = $"{result.Bins.Sum():N0} pixels · {result.Bins.Length} bins" +
             (result.Matches ? "" : "\nHistogram mismatch");
+    }
+
+    private static (TileResult[] Tiles, RenderSettings Settings) ReadReferenceFrame(Bitmap image)
+    {
+        var settings = RenderSettings.Full with { Width = image.Width, Height = image.Height };
+        var bounds = new Rectangle(0, 0, image.Width, image.Height);
+        var data = image.LockBits(bounds, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            var tiles = Renderer.CreateTiles(settings).Select(tile =>
+            {
+                var pixels = new int[tile.Width * tile.Height];
+                for (var row = 0; row < tile.Height; row++)
+                {
+                    var offset = (tile.Y + row) * data.Stride + tile.X * sizeof(int);
+                    Marshal.Copy(data.Scan0 + offset, pixels, row * tile.Width, tile.Width);
+                }
+                return new TileResult(tile, pixels, Worker: 0);
+            }).ToArray();
+            return (tiles, settings);
+        }
+        finally
+        {
+            image.UnlockBits(data);
+        }
     }
 
     private void ShowSettings(RenderSettings settings)
@@ -596,7 +622,7 @@ internal sealed class DemoWindow : Form
     private void SetRenderControls(bool running)
     {
         var analysis = SelectedScenario == Scenario.PixelAnalysis;
-        run.Enabled = !running && (!analysis || cachedFrame.HasValue);
+        run.Enabled = !running && (!analysis || CanAnalyze);
         samples.Enabled = !running && !analysis;
         scenarioSelect.Enabled = degreeSelect.Enabled = !running;
         firstOption.Parent!.Enabled = !running;

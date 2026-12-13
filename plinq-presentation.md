@@ -12,7 +12,7 @@ The renderer splits the 640 × 360 frame into 240 tiles. The dark tiles are stil
 
 ## 3–8 min · How LINQ and PLINQ render the same tiles
 
-*[Show [20 · Sequential LINQ and PLINQ](presentation_images/plinq-20-sequential-vs-plinq.png). Point to the outlined region on the left, then walk through the upper query. Point to `AsParallel()` in the lower query.]*
+*[Show [10 · Sequential LINQ and PLINQ](presentation_images/plinq-10-sequential-vs-plinq.png). Point to the outlined region on the left, then walk through the upper query. Point to `AsParallel()` in the lower query.]*
 
 Suppose I only want to render a region of the image. I start with the list of tiles and use LINQ to describe what to do with them. `Where(InRegion)` keeps the tiles that overlap the region. `Select(RenderTile)` turns each of those tiles into a result containing its pixels and coordinates.
 
@@ -30,7 +30,7 @@ Both queries wait until I ask for results. That’s called **deferred execution*
 
 In the lower block, `AsParallel()` switches to PLINQ. The filter and the rendering function stay the same, and several workers can now render at once. `ToArray()` waits for all the results and gives them back together. That’s useful when I want to compare two finished renders.
 
-*[Show [25 · How PLINQ runs the tile query](presentation_images/plinq-25-partition-execute-collect.png). First point across the three stages, then follow one worker’s row through Where and Select.]*
+*[Show [15 · How PLINQ runs the tile query](presentation_images/plinq-15-partition-execute-collect.png). First point across the three stages, then follow one worker’s row through Where and Select.]*
 
 PLINQ splits the source into groups called **partitions**. Each worker goes through the tiles in its group, checking each one and rendering the ones that pass. While one worker renders a tile, another can be working on a different tile.
 
@@ -40,7 +40,7 @@ Splitting the work and gathering the results both take time. If each tile is exp
 
 ## 8–15 min · Control how much work runs, and stop it
 
-*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), then switch to the Classroom app. In **Execution**, select **Sequential LINQ**, set **Samples per pixel** to **10** and **Task cap** to **Default**, then click **Run**.]*
+*[Show [DEMO](presentation_images/demo.png), then switch to the Classroom app. In **Execution**, select **Sequential LINQ**, set **Samples per pixel** to **10** and **Task cap** to **Default**, then click **Run**.]*
 
 Both queries render the same tiles at the same settings. At ten samples per pixel, the renderer checks ten spots to decide each pixel’s color. In the sequential run, one background thread renders the tiles one at a time. The window can still update as each tile arrives.
 
@@ -60,7 +60,7 @@ Suppose this is an editor, and the user wants to keep working while the preview 
 
 `WithDegreeOfParallelism(2)` caps the number of tasks that can process this query concurrently at two. The render settings stay the same.
 
-*[Show [30 · DEMO](presentation_images/plinq-30-demo.png) as you switch back to the app. With **PLINQ** selected, set **Task cap** to **2** and click **Run** without changing the sample count. Compare the capped run with the default run in the sidebar.]*
+*[Show [DEMO](presentation_images/demo.png) as you switch back to the app. With **PLINQ** selected, set **Task cap** to **2** and click **Run** without changing the sample count. Compare the capped run with the default run in the sidebar.]*
 
 **Workers seen** counts the distinct threads that have finished at least one tile during this run. The scheduler decides which threads do the work, so that count can vary from run to run.
 
@@ -84,13 +84,13 @@ var renderedTiles = tiles
 
 ## 15–20 min · Choose which tiles you want back
 
-*[Show [45 · Assemble by coordinates](presentation_images/plinq-45-assemble-by-coordinates.png). Point to tile #1 at the top left of the arrival list, then to the matching coordinates at the bottom right of the finished image.]*
+*[Show [20 · Assemble by coordinates](presentation_images/plinq-20-assemble-by-coordinates.png). Point to tile #1 at the top left of the arrival list, then to the matching coordinates at the bottom right of the finished image.]*
 
 Start with tile #1, at the top left of the list. It arrives first, carrying its pixels and the coordinates. Find those same coordinates in the finished image on the right. That’s where I place the tile, in the bottom-right corner. I can place each tile as soon as it arrives because its coordinates tell me where it goes.
 
 So far, we’ve looked at where to place each tile after it arrives. Now I want to choose which tiles to render in the first place. For this preview, I want a strip of twelve tiles starting at the top-left corner. The tile list goes across each row from left to right, so the strip I want is tiles **0 through 11**.
 
-*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), switch to **Ordering**, and click **Run** with **Take first 12 in any order** selected. Point to the preview and the tile IDs in the sidebar.]*
+*[Show [DEMO](presentation_images/demo.png), switch to **Ordering**, and click **Run** with **Take first 12 in any order** selected. Point to the preview and the tile IDs in the sidebar.]*
 
 ```csharp
 tiles
@@ -117,7 +117,7 @@ Notice where I put `Take(12)`. It picks the tiles first, then `Select(RenderTile
 
 ## 20–24 min · Decide when the preview gets its first result
 
-*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), then select **Merge Options** in the app and set **Samples per pixel** to **10**.]*
+*[Show [DEMO](presentation_images/demo.png), then select **Merge Options** in the app and set **Samples per pixel** to **10**.]*
 
 Several workers can finish tiles around the same time. The app reads the results one at a time, so PLINQ brings the workers’ results together into a single sequence. That’s the merge. `WithMergeOptions` tells PLINQ when to hand those results back.
 
@@ -131,9 +131,9 @@ With `FullyBuffered`, the workers still render tiles in parallel, but PLINQ keep
 
 ## 24–27 min · Reduce a frame to one histogram
 
-*[**DEMO**. If you returned to the slides, show [30 · DEMO](presentation_images/plinq-30-demo.png) before switching back. In **Pixel analysis**, select **LINQ histogram** and click **Run**. Repeat with **PLINQ histogram**.]*
+*[**DEMO**. If you returned to the slides, show [DEMO](presentation_images/demo.png) before switching back. In **Pixel analysis**, select **LINQ histogram** and click **Run**. Repeat with **PLINQ histogram**.]*
 
-*[**SLIDES**. Show [70 · Histogram reduction](presentation_images/plinq-70-histogram-reduction.png) to trace the partition-local bins and combine step. If asked how the workers avoid interfering, use [50 · Private buffers and shared state](presentation_images/backup_images/plinq-50-shared-state.png).]*
+*[**SLIDES**. Show [25 · Histogram reduction](presentation_images/plinq-25-histogram-reduction.png) to trace the partition-local bins and combine step. If asked how the workers avoid interfering, use [30 · Private buffers and shared state](presentation_images/backup_images/plinq-30-shared-state.png).]*
 
 We’ve used PLINQ to produce an image. We can also use it to answer a question about that image. Suppose I want a histogram of brightness values so I can tell whether a frame has a lot of very dark or very bright pixels. The tiles are already in memory. Each tile can contribute counts to the histogram.
 
@@ -161,7 +161,7 @@ That’s a parallel **reduction**. We go from many tile buffers to one summary. 
 
 For the benchmark, I’m timing the complete render. I stop the timer when `ToArray()` returns all the tiles. With one sample per pixel, the median was **1.50 seconds** sequentially and **0.38 seconds** with PLINQ. At ten samples per pixel it was **13.05 seconds** and **2.53 seconds**, about a **5.15× speedup**. Each pair rendered identical pixels. The scene and tile count stayed the same. We changed how much calculation each tile did. Those medians come from three runs per mode with live preview updates turned off.
 
-*[Advance to [75 · Conclusion](presentation_images/plinq-75-conclusion.png) for the closing takeaways.]*
+*[Advance to [40 · Conclusion](presentation_images/plinq-40-conclusion.png) for the closing takeaways.]*
 
 So, should you use PLINQ for image rendering? For a CPU renderer like this one, I’d try it. The tiles are independent, and the measured speedup makes a good case for it on this workload. If I were using an existing renderer (e.g. Blender Cycles with OptiX), I’d start with its built-in controls. For my own renderer, I’d measure it on the scenes I actually render.
 
