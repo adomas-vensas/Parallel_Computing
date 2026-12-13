@@ -82,28 +82,32 @@ var renderedTiles = tiles.AsParallel()
 
 ## 15–20 min · Choose which tiles you want back
 
-*[Show [45 · Assemble by coordinates](presentation_images/plinq-45-assemble-by-coordinates.png). Point to the arrival order on the left and the assembled image on the right.]*
+*[Show [45 · Assemble by coordinates](presentation_images/plinq-45-assemble-by-coordinates.png). Point to tile #1 at the top left of the arrival list, then to the matching coordinates at the bottom right of the finished image.]*
 
-Four results arrive here. The bottom-right tile arrives first. I can put it in the bottom-right corner immediately because the coordinates travel with the pixels. For a complete image, receiving tiles in input order would add a requirement the image assembler can do without.
+Start with tile #1, at the top left of the list. It arrives first, carrying its pixels and the coordinates. Find those same coordinates in the finished image on the right. That’s where I place the tile, in the bottom-right corner. I can place each tile as soon as it arrives because its coordinates tell me where it goes.
 
-Now change the request. I want a fixed preview containing the first **twelve tiles** in the input’s row-by-row order. Take a moment to decide whether `Take(12)` gives me that same region by itself after `AsParallel()`.
+So far, we’ve looked at where to place each tile after it arrives. Now I want to choose which tiles to render in the first place. For this preview, I want a strip of twelve tiles starting at the top-left corner. The tile list goes across each row from left to right, so the strip I want is tiles **0 through 11**.
 
-*[Pause for a silent prediction, then show [60 · Any twelve and the first twelve](presentation_images/plinq-60-ordered-prefix.png). Show [30 · DEMO](presentation_images/plinq-30-demo.png), switch to **Ordering**, and run **Any 12 tiles** and then **First 12 tiles**. Compare the tiles on screen and the received IDs.]*
+*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), switch to **Ordering**, and run **Any 12 tiles**. Point to the preview and the tile IDs in the sidebar.]*
 
 ```csharp
-var anyPreview = tiles.AsParallel()
-    .Take(12)
-    .Select(RenderTile);
-
-var fixedPreview = tiles.AsParallel()
-    .AsOrdered()
-    .Take(12)
-    .Select(RenderTile);
+tiles.AsParallel()
+  .Take(12)
+  .Select(RenderTile);
 ```
 
-The unordered query is allowed to choose any twelve tiles. It might happen to choose the same ones in this run. The ordered query guarantees the first twelve tiles in the input. That’s a difference in **which work gets selected**.
+This query uses `Take(12)` without asking PLINQ to preserve the order of the list. It gives me twelve tiles, but they can come from different parts of the image. The sidebar shows which ones this run picked.
 
-On the full frame, we lay out twenty tiles per row, starting from the top left. The first twelve form a strip across that row. When the requirement is a fixed strip, I’d compare the IDs returned by the query with those from the sequential version. That gives me a straightforward correctness check. When any twelve are useful for a rough preview, I can leave the ordering unconstrained. If I wanted a particular region regardless of input order, I’d express that region in the filter itself.
+*[Run **First 12 tiles**. Point to the strip at the top left and the IDs 0 through 11.]*
+
+```csharp
+tiles.AsParallel()
+  .AsOrdered()
+  .Take(12)
+  .Select(RenderTile);
+```
+
+Here I add `AsOrdered()` before `Take(12)`. Now “first” means first in the original list, so I get tiles 0 through 11 and the same strip each time. That works because I know how the list is laid out. If the list could be rearranged, I’d select the strip by coordinates.
 
 Once the ordered `Take(12)` has picked the region, I can put `AsUnordered()` after it if the image assembler can accept those same tiles in any order. That keeps the choice of tiles fixed and relaxes the requirement on the rest of the pipeline.
 

@@ -173,7 +173,7 @@ internal sealed class DemoWindow : Form
         };
         degreeSelect.Parent!.Visible = SelectedScenario == Scenario.Execution;
         relaxOrder.Visible = SelectedScenario == Scenario.Ordering;
-        ShowQuery(second: true);
+        ShowQuery(second: SelectedScenario != Scenario.Ordering);
         SetRenderControls(running: false);
         ShowReference();
     }
@@ -189,7 +189,7 @@ internal sealed class DemoWindow : Form
                 "  .Where(InRegion)\n  .Select(RenderTile)\n  .ToArray();",
             Scenario.Ordering => "tiles.AsParallel()\n" + (second ? "  .AsOrdered()\n" : "") +
                 "  .Take(12)\n" + (second && relaxOrder.Checked ? "  .AsUnordered()\n" : "") +
-                "  .Select(RenderTile);\nforeach (var tile in query) …",
+                "  .Select(RenderTile);",
             Scenario.PreviewDelivery => "tiles.AsParallel()\n  .WithMergeOptions(\n    ParallelMergeOptions.\n      " +
                 (second ? "FullyBuffered" : "NotBuffered") + ")\n  .Select(RenderTile);\nforeach (var tile in query) …",
             Scenario.PixelAnalysis when second => "cachedTiles.AsParallel()\n  .Aggregate(\n    () => new int[256],\n    CountPixelsIntoBins,\n    AddBinCounts,\n    bins => bins);",
