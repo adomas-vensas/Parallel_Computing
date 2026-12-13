@@ -88,7 +88,7 @@ Start with tile #1, at the top left of the list. It arrives first, carrying its 
 
 So far, we’ve looked at where to place each tile after it arrives. Now I want to choose which tiles to render in the first place. For this preview, I want a strip of twelve tiles starting at the top-left corner. The tile list goes across each row from left to right, so the strip I want is tiles **0 through 11**.
 
-*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), switch to **Ordering**, and run **Any 12 tiles**. Point to the preview and the tile IDs in the sidebar.]*
+*[Show [30 · DEMO](presentation_images/plinq-30-demo.png) and switch to **Ordering**. The app runs **Any 12 tiles**. Point to the preview and the tile IDs in the sidebar.]*
 
 ```csharp
 tiles.AsParallel()
@@ -98,7 +98,7 @@ tiles.AsParallel()
 
 This query uses `Take(12)` without asking PLINQ to preserve the order of the list. It gives me twelve tiles, but they can come from different parts of the image. The sidebar shows which ones this run picked.
 
-*[Run **First 12 tiles**. Point to the strip at the top left and the IDs 0 through 11.]*
+*[Turn on **Preserve input order**. Point to the strip at the top left and the IDs 0 through 11.]*
 
 ```csharp
 tiles.AsParallel()
@@ -111,7 +111,7 @@ Here I add `AsOrdered()` before `Take(12)`. Now “first” means first in the o
 
 Once the ordered `Take(12)` has picked the region, I can put `AsUnordered()` after it if the image assembler can accept those same tiles in any order. That keeps the choice of tiles fixed and relaxes the requirement on the rest of the pipeline.
 
-*[Optionally check **Release order after Take** and repeat **First 12 tiles**. The app verifies that the same set was selected. Point to `Take(12)` before `Select` in the query.]*
+*[Optionally turn on **Release order after Take** to rerun the ordered selection. The app verifies that the same set was selected. Point to `Take(12)` before `Select` in the query.]*
 
 I also put `Take` before the expensive part. We choose a set of tile descriptions first, then render the chosen tiles. This way the query expresses which work has to happen before we start computing pixels.
 

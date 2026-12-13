@@ -28,6 +28,7 @@ internal sealed class DemoWindow : Form
     private readonly ComboBox scenarioSelect = Choice(271, "Execution", "Ordering", "Preview delivery", "Pixel analysis");
     private readonly ComboBox degreeSelect = Choice(96, "Default", "1", "2", "4");
     private readonly Label degreeLabel = MakeLabel("Task cap", 10, Muted);
+    private readonly CheckBox preserveOrder = new() { Text = "Preserve input order", AutoSize = true, ForeColor = Ink };
     private readonly CheckBox relaxOrder = new() { Text = "Release order after Take", AutoSize = true, ForeColor = Ink };
     private readonly QuerySnippet query = new();
     private readonly Label metrics = MakeLabel("", 14, Accent);
@@ -107,9 +108,15 @@ internal sealed class DemoWindow : Form
         toolbar.Padding = new Padding(body.Margin.Left + preview.Margin.Left, 0,
             body.Margin.Right + sidebar.Margin.Right, 0);
 
-        scenarioSelect.SelectedIndexChanged += (_, _) => SelectScenario();
+        scenarioSelect.SelectedIndexChanged += async (_, _) =>
+        {
+            SelectScenario();
+            if (SelectedScenario == Scenario.Ordering)
+                await RunAsync(second: false);
+        };
         degreeSelect.SelectedIndexChanged += (_, _) => ShowQuery(second: true);
-        relaxOrder.CheckedChanged += (_, _) => ShowQuery(second: true);
+        preserveOrder.Click += async (_, _) => await RunAsync(second: preserveOrder.Checked);
+        relaxOrder.Click += async (_, _) => await RunAsync(second: true);
         refresh.Tick += (_, _) => ShowProgress();
         firstAction.Click += async (_, _) => await RunAsync(second: false);
         secondAction.Click += async (_, _) => await RunAsync(second: true);
@@ -146,6 +153,7 @@ internal sealed class DemoWindow : Form
         degreeRow.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         degreeRow.Controls.AddRange([degreeLabel, degreeSelect]);
         content.Controls.Add(degreeRow);
+        content.Controls.Add(preserveOrder);
         content.Controls.Add(relaxOrder);
         query.Margin = new Padding(0, 16, 0, 15);
         content.Controls.Add(query);
@@ -156,6 +164,7 @@ internal sealed class DemoWindow : Form
 
         scenarioSelect.Margin = new Padding(0, 0, 0, 9);
         degreeSelect.Margin = new Padding(0, 3, 0, 0);
+        preserveOrder.Margin = new Padding(0, 2, 0, 0);
         relaxOrder.Margin = new Padding(0, 2, 0, 0);
         renderDetails.Margin = new Padding(0, 8, 0, 0);
         sidebar.Controls.Add(renderDetails, 0, 1);
@@ -172,8 +181,9 @@ internal sealed class DemoWindow : Form
             _ => ("Run sequential", "Run PLINQ")
         };
         degreeSelect.Parent!.Visible = SelectedScenario == Scenario.Execution;
-        relaxOrder.Visible = SelectedScenario == Scenario.Ordering;
-        ShowQuery(second: SelectedScenario != Scenario.Ordering);
+        var ordering = SelectedScenario == Scenario.Ordering;
+        preserveOrder.Visible = relaxOrder.Visible = ordering;
+        ShowQuery(second: !ordering);
         SetRenderControls(running: false);
         ShowReference();
     }
@@ -238,6 +248,12 @@ internal sealed class DemoWindow : Form
 
     private async Task RunAsync(bool second)
     {
+        if (SelectedScenario == Scenario.Ordering)
+        {
+            preserveOrder.Checked = second;
+            if (!second)
+                relaxOrder.Checked = false;
+        }
         ShowQuery(second);
         using var cancellation = new CancellationTokenSource();
         activeRender = cancellation;
@@ -457,7 +473,8 @@ internal sealed class DemoWindow : Form
         var analysis = SelectedScenario == Scenario.PixelAnalysis;
         firstAction.Enabled = secondAction.Enabled = !running && (!analysis || cachedFrame.HasValue);
         samples.Enabled = !running && !analysis;
-        scenarioSelect.Enabled = degreeSelect.Enabled = relaxOrder.Enabled = !running;
+        scenarioSelect.Enabled = degreeSelect.Enabled = preserveOrder.Enabled = !running;
+        relaxOrder.Enabled = !running && preserveOrder.Checked;
         stopReset.Enabled = running || reference is not null;
         stopReset.Font = running ? stopButtonBold : Font;
     }
