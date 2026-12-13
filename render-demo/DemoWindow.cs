@@ -317,6 +317,7 @@ internal sealed class DemoWindow : Form
             Scenario.Execution when second =>
                 [".AsParallel()", ".WithCancellation(", ".WithDegreeOfParallelism("],
             Scenario.Ordering when second => [".AsOrdered()"],
+            Scenario.Ordering => [".Take(12)"],
             Scenario.PreviewDelivery => [second ? "FullyBuffered" : "NotBuffered"],
             Scenario.PixelAnalysis when second => ["cachedTiles.AsParallel()", ".Aggregate(", "AddBinCounts,"],
             _ => []

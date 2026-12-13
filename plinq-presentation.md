@@ -99,7 +99,7 @@ tiles
   .Select(RenderTile);
 ```
 
-This query uses `Take(12)` directly on the tile array. Our .NET runtime picks tiles 0 through 11 here, even without `AsOrdered()`. Those tiles can still reach the app in a different order. The **Received** list shows when each tile arrived, in microseconds from the first tile. The total run time above the list is in seconds.
+This query uses `Take(12)` directly on the tile array. Those tiles can still reach the app in a different order. The **Received** list shows when each tile arrived, in microseconds from the first tile.
 
 *[Select **Take first 12 in input order** and click **Run**. Point to the strip at the top left and the IDs 0 through 11.]*
 
@@ -111,36 +111,27 @@ tiles
   .Select(RenderTile);
 ```
 
-I add `AsOrdered()` before `Take(12)`. Now the **Received** list starts at tile 0 and counts up to tile 11. The workers still render several tiles at once. If tile 5 finishes before tile 4, PLINQ holds it until it can send tile 4 first. The list shows which one the app received first.
+I add `AsOrdered()` before `Take(12)`. The workers still render several tiles at once. If tile 5 finishes before tile 4, PLINQ holds it until it can send tile 4 first.
 
 Notice where I put `Take(12)`. It picks the tiles first, then `Select(RenderTile)` renders them. This way we render twelve tiles and skip the other 228. If I changed the order of the list, I’d use the tiles’ coordinates to pick the same strip.
 
 ## 20–24 min · Decide when the preview gets its first result
 
-*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), then select **Preview delivery** in the app. At **10 samples per pixel**, select **Incremental preview** and click **Run**. Repeat with **Fully buffered**. Point to the first and last tile times.]*
+*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), then select **Preview delivery** in the app and set **Samples per pixel** to **10**.]*
 
-In Ordering, the clock started when the first tile reached the app. Here I want to measure that initial wait, so the clock starts when the query begins. A worker finishes a tile, PLINQ hands the result to the app, and the window paints it. The two times in the sidebar tell us when the app received the first and last tiles.
+`WithMergeOptions` tells PLINQ how to hand results from its workers back to the app. For a live preview, that choice affects how soon the app has something to show.
 
-```csharp
-var preview = tiles
-    .AsParallel()
-    .WithMergeOptions(ParallelMergeOptions.NotBuffered)
-    .Select(RenderTile);
+*[Select **Incremental preview** and click **Run**.]*
 
-foreach (var tile in preview)
-{
-    RecordTileReceived(tile);
-    QueueTileForPreview(tile);
-}
-```
+`NotBuffered` asks PLINQ to pass each tile to the app as soon as it can. That lets the preview start filling in while the rest of the image is still rendering.
 
-The second run uses the same query with `FullyBuffered`. `NotBuffered` asks PLINQ to make results available as they arrive, where the query shape supports it. `FullyBuffered` waits until the output is buffered before yielding any tiles. The sidebar shows **time to the first tile received** and **time to the last tile received** for both modes. A preview might benefit from getting the first tile early even when the total time is similar.
+*[Select **Fully buffered** and click **Run**.]*
 
-*[If the difference is hard to see live, show [65 · Preview delivery](presentation_images/backup_images/plinq-65-preview-delivery.png) and compare the recorded first and last tile times side by side.]*
+`FullyBuffered` waits until the query has produced all its results before handing any back. That can suit a caller that needs the complete image before doing anything with it.
 
-This is where I’d record the time, as soon as the consumer gets a tile. The next line hands that result to the UI, which paints it in its own time. Imagine the first tile finishes while many others are still running. In the incremental version, the consumer can begin showing useful work. With a fully buffered query, it sees the first tile only once the output is ready to be delivered. Both modes produced the same complete image. In the recorded example, incremental delivery got the first tile after **0.05 seconds**, while fully buffered delivery got its first at **2.49 seconds**. Both received the last tile at around two and a half seconds.
+*[If the difference is hard to see live, show [65 · Preview delivery](presentation_images/backup_images/plinq-65-preview-delivery.png).]*
 
-The hint also has limits. If the pipeline first has to sort every result with `OrderBy`, the consumer can’t see the sorted output until the sort has the results it needs. In practice I’d start with the default merge behavior and compare options when time to the first result matters.
+The query still has to do any work that requires the full input. With `OrderBy`, for example, PLINQ needs all the items before it can return the first one in sorted order.
 
 *[Teaching reference. [Microsoft’s guide to merge options in PLINQ](https://learn.microsoft.com/dotnet/standard/parallel-programming/merge-options-in-plinq)]*
 
