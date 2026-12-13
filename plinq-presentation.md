@@ -131,27 +131,17 @@ With `FullyBuffered`, the workers still render tiles in parallel, but PLINQ keep
 
 ## 24–27 min · Reduce a frame to one histogram
 
+Now that the image is rendered, I can use its pixels to see how much of the frame is dark or bright. A histogram counts how many pixels fall into each brightness level.
+
 *[**DEMO**. If you returned to the slides, show [DEMO](presentation_images/demo.png) before switching back. In **Pixel analysis**, select **LINQ histogram** and click **Run**. Repeat with **PLINQ histogram**.]*
 
-*[**SLIDES**. Show [25 · Histogram reduction](presentation_images/plinq-25-histogram-reduction.png) to trace the partition-local bins and combine step. If asked how the workers avoid interfering, use [30 · Private buffers and shared state](presentation_images/backup_images/plinq-30-shared-state.png).]*
+*[**SLIDES**. Show [25 · Histogram reduction](presentation_images/plinq-25-histogram-reduction.png) and point to `CountPixelsIntoBins` and `AddBinCounts`. If asked about shared counters, use [30 · Private buffers and shared state](presentation_images/backup_images/plinq-30-shared-state.png).]*
 
-We’ve used PLINQ to produce an image. We can also use it to answer a question about that image. Suppose I want a histogram of brightness values so I can tell whether a frame has a lot of very dark or very bright pixels. The tiles are already in memory. Each tile can contribute counts to the histogram.
+In the PLINQ version, each group of tiles gets its own set of brightness counters. That means two workers can count dark pixels at the same time without updating the same counter. Once the groups have finished counting, `Aggregate` uses `AddBinCounts` to add their totals together.
 
-```csharp
-var histogram = cachedTiles
-    .AsParallel()
-    .Aggregate(
-        () => new int[256],
-        (bins, tile) => CountPixelsIntoBins(bins, tile),
-        (left, right) => AddBinCounts(left, right),
-        bins => bins);
-```
+*[**SLIDES**. Show [44 · Add the counts for each brightness bin](presentation_images/plinq-34-histogram-example.png). Trace down the dark-pixel column, then the light-pixel column.]*
 
-The first function creates an empty bin array for a partition. The second counts pixels from a tile into its local array and returns that array. The third adds together the partial counts, bin by bin. The last function returns the combined histogram. Each partition can update its own counters while it works. The final combination is just integer addition.
-
-Here’s the same idea with two bins. Suppose one partition counted two dark pixels and one light pixel, and another counted one dark and three light. The combined counts are three dark and four light. A third partition can be combined in any order and the integer counts will still agree. The reduction works because we can summarize each piece independently and combine the summaries. The same structure would work for the total number of pixels above a brightness threshold.
-
-That’s a parallel **reduction**. We go from many tile buffers to one summary. The demo compares every bin with the sequential calculation. The bin counts sum to **230,400 pixels**, the size of this frame. The shorter edge tiles contribute the actual number of pixels they contain.
+Here’s that last step with just two brightness levels. We add the dark counts together and the light counts together. The real histogram does the same addition for all 256 brightness levels. That’s the **reduction**. Several groups count their pixels independently, and we combine their counts into one histogram for the whole frame.
 
 *[Teaching reference. The PLINQ overview describes the `Aggregate` overload for partition-local accumulation and a final combine step. [Microsoft’s PLINQ overview](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/introduction-to-plinq#the-parallelenumerable-class)]*
 
