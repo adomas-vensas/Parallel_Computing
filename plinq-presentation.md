@@ -137,7 +137,9 @@ The query still has to do any work that requires the full input. With `OrderBy`,
 
 ## 24–27 min · Reduce a frame to one histogram
 
-*[If you returned to the slides, show [30 · DEMO](presentation_images/plinq-30-demo.png) before switching back. In **Pixel analysis**, select **LINQ histogram** and click **Run**. Repeat with **PLINQ histogram**. Point to the match against the sequential histogram. Show [70 · Histogram reduction](presentation_images/plinq-70-histogram-reduction.png) to trace the partition-local bins and combine step. If asked how the workers avoid interfering, use [50 · Private buffers and shared state](presentation_images/backup_images/plinq-50-shared-state.png).]*
+*[**DEMO**. If you returned to the slides, show [30 · DEMO](presentation_images/plinq-30-demo.png) before switching back. In **Pixel analysis**, select **LINQ histogram** and click **Run**. Repeat with **PLINQ histogram**. Point to the match against the sequential histogram.]*
+
+*[**SLIDES**. Show [70 · Histogram reduction](presentation_images/plinq-70-histogram-reduction.png) to trace the partition-local bins and combine step. If asked how the workers avoid interfering, use [50 · Private buffers and shared state](presentation_images/backup_images/plinq-50-shared-state.png).]*
 
 We’ve used PLINQ to produce an image. We can also use it to answer a question about that image. Suppose I want a histogram of brightness values so I can tell whether a frame has a lot of very dark or very bright pixels. The tiles are already in memory. Each tile can contribute counts to the histogram.
 
