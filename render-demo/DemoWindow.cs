@@ -19,6 +19,7 @@ internal sealed class DemoWindow : Form
     private static readonly Color Accent = Color.FromArgb(111, 226, 205);
 
     private const int PrefixLength = 12;
+    private const int ShowWindow = 5;
     private readonly Renderer renderer;
     private readonly Bitmap? reference;
     private readonly Preview preview = new() { Dock = DockStyle.Fill };
@@ -29,21 +30,26 @@ internal sealed class DemoWindow : Form
     private readonly ComboBox scenarioSelect = Choice(271, "Execution", "Ordering", "Preview delivery", "Pixel analysis");
     private readonly ComboBox degreeSelect = Choice(96, "Default", "1", "2", "4");
     private readonly Label degreeLabel = MakeLabel("Task cap", 10, Muted);
-    private readonly SidebarCheckBox preserveOrder = new() { Text = "Preserve input order" };
-    private readonly SidebarCheckBox relaxOrder = new() { Text = "Release order after Take" };
+    private readonly SidebarRadioButton anyTiles = new() { Text = "Any 12 tiles", Checked = true };
+    private readonly SidebarRadioButton preserveOrder = new() { Text = "First 12 in input order" };
+    private readonly SidebarRadioButton relaxOrder = new() { Text = "First 12, any delivery order" };
     private readonly QuerySnippet query = new();
     private readonly Label metrics = MakeLabel("", 14, Accent);
     private readonly Label comparison = MakeLabel("", 11, Muted);
+    private readonly Font comparisonFont;
+    private readonly Font orderingTimingsFont = new("Consolas", 10);
     private readonly Label renderDetails = MakeLabel("", 9, Muted);
-    private readonly NumericUpDown samples = new() { Minimum = 1, Maximum = 256, Width = 78 };
+    private readonly NumericUpDown samples = new() { Minimum = 1, Maximum = RenderSettings.MaximumSamples, Width = 78 };
     private readonly System.Windows.Forms.Timer refresh = new() { Interval = 30 };
-    private readonly ConcurrentQueue<TileResult> completed = new();
+    private readonly ConcurrentQueue<(TileResult Result, TimeSpan Received)> completed = new();
     private readonly HashSet<int> workers = [];
     private readonly Stopwatch wallClock = new();
     private readonly Dictionary<string, (TimeSpan Elapsed, string Hash)> executionResults = [];
     private readonly Dictionary<bool, (TimeSpan First, TimeSpan Last, string Hash)> deliveryResults = [];
+    private readonly List<(int Id, TimeSpan Received)> orderingTiles = [];
     private Bitmap? frame;
     private CancellationTokenSource? activeRender;
+    private bool reloading;
     private (TileResult[] Tiles, RenderSettings Settings)? cachedFrame;
     private int tileCount;
     private int displayed;
@@ -53,19 +59,28 @@ internal sealed class DemoWindow : Form
     private Scenario SelectedScenario => (Scenario)scenarioSelect.SelectedIndex;
     private int? TaskCap => degreeSelect.SelectedIndex == 0 ? null : int.Parse((string)degreeSelect.SelectedItem!);
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindowAsync(nint window, int command);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(nint window);
+
     public DemoWindow(Renderer renderer, string referencePath)
     {
         this.renderer = renderer;
         if (File.Exists(referencePath))
             reference = new Bitmap(referencePath);
 
-        Text = "Parallel LINQ · Classroom demo";
+        Text = "PLINQ Demo";
         ClientSize = new Size(1250, 750);
         MinimumSize = new Size(1030, 670);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Canvas;
         ForeColor = Ink;
         Font = new Font("Segoe UI", 10);
+        comparisonFont = comparison.Font;
 
         var root = new TableLayoutPanel
         {
@@ -111,17 +126,17 @@ internal sealed class DemoWindow : Form
 
         scenarioSelect.SelectedIndexChanged += (_, _) => SelectScenario();
         degreeSelect.SelectedIndexChanged += (_, _) => ShowQuery(second: true);
-        preserveOrder.Click += (_, _) =>
+        foreach (var option in new[] { anyTiles, preserveOrder, relaxOrder })
         {
-            relaxOrder.Enabled = preserveOrder.Checked;
-            if (!preserveOrder.Checked)
-                relaxOrder.Checked = false;
-            ShowQuery(second: preserveOrder.Checked);
-        };
-        relaxOrder.Click += (_, _) => ShowQuery(second: preserveOrder.Checked);
+            option.CheckedChanged += (_, _) =>
+            {
+                if (option.Checked && SelectedScenario == Scenario.Ordering)
+                    ShowQuery(second: option != anyTiles);
+            };
+        }
         refresh.Tick += (_, _) => ShowProgress();
         firstAction.Click += async (_, _) =>
-            await RunAsync(second: SelectedScenario == Scenario.Ordering && preserveOrder.Checked);
+            await RunAsync(second: SelectedScenario == Scenario.Ordering && !anyTiles.Checked);
         secondAction.Click += async (_, _) => await RunAsync(second: true);
         stopReset.Click += (_, _) => StopOrReset();
         FormClosing += (_, _) => activeRender?.Cancel();
@@ -131,8 +146,100 @@ internal sealed class DemoWindow : Form
             frame?.Dispose();
             reference?.Dispose();
             stopButtonBold.Dispose();
+            orderingTimingsFont.Dispose();
         };
         SelectScenario();
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData != (Keys.Control | Keys.Shift | Keys.R))
+            return base.ProcessCmdKey(ref msg, keyData);
+
+        if (!reloading)
+            _ = ReloadAsync();
+        return true;
+    }
+
+    private async Task ReloadAsync()
+    {
+        reloading = true;
+        try
+        {
+            var source = new DirectoryInfo(AppContext.BaseDirectory);
+            while (source is not null && !File.Exists(Path.Combine(source.FullName, "RenderDemo.csproj")))
+                source = source.Parent;
+            if (source is null)
+                throw new InvalidOperationException("The demo project could not be found beside this build.");
+
+            var reloadFolder = Path.Combine(source.FullName, "bin", "reload");
+            var firstSlot = Path.Combine(reloadFolder, "first");
+            var firstOutput = Path.Combine(firstSlot, "bin", "RenderDemo", "release");
+            var currentOutput = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+            var artifacts = currentOutput.Equals(firstOutput, StringComparison.OrdinalIgnoreCase)
+                ? Path.Combine(reloadFolder, "second")
+                : firstSlot;
+
+            var buildInfo = new ProcessStartInfo("dotnet")
+            {
+                WorkingDirectory = source.FullName,
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            foreach (var argument in new[]
+                { "build", "RenderDemo.csproj", "-c", "Release", "--artifacts-path", artifacts, "-p:OutputType=WinExe" })
+                buildInfo.ArgumentList.Add(argument);
+
+            using var build = Process.Start(buildInfo) ?? throw new InvalidOperationException("The build could not start.");
+            var stdout = build.StandardOutput.ReadToEndAsync();
+            var stderr = build.StandardError.ReadToEndAsync();
+            await build.WaitForExitAsync();
+            var diagnostics = await Task.WhenAll(stdout, stderr);
+            if (IsDisposed)
+                return;
+            if (build.ExitCode != 0)
+                throw new InvalidOperationException(string.Join(Environment.NewLine, diagnostics
+                    .SelectMany(output => output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    .TakeLast(12)));
+
+            var executable = Path.Combine(artifacts, "bin", "RenderDemo", "release", "RenderDemo.exe");
+            using var replacement = Process.Start(new ProcessStartInfo(executable)
+            {
+                WorkingDirectory = source.FullName,
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Normal
+            }) ?? throw new InvalidOperationException("The rebuilt demo could not start.");
+
+            var startup = Stopwatch.StartNew();
+            while (!replacement.HasExited && startup.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                replacement.Refresh();
+                var window = replacement.MainWindowHandle;
+                if (window != 0)
+                {
+                    ShowWindowAsync(window, ShowWindow);
+                    SetForegroundWindow(window);
+                    if (!IsDisposed)
+                        Close();
+                    return;
+                }
+                await Task.Delay(50);
+            }
+            if (!replacement.HasExited)
+                replacement.Kill();
+            throw new InvalidOperationException("The rebuilt demo did not open a window.");
+        }
+        catch (Exception exception)
+        {
+            if (!IsDisposed)
+                MessageBox.Show(this, exception.Message, "Could not reload the demo", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            reloading = false;
+        }
     }
 
     private Control Sidebar()
@@ -156,8 +263,13 @@ internal sealed class DemoWindow : Form
         degreeRow.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         degreeRow.Controls.AddRange([degreeLabel, degreeSelect]);
         content.Controls.Add(degreeRow);
-        content.Controls.Add(preserveOrder);
-        content.Controls.Add(relaxOrder);
+        var orderingOptions = new FlowLayoutPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, Margin = Padding.Empty
+        };
+        orderingOptions.Controls.AddRange([anyTiles, preserveOrder, relaxOrder]);
+        content.Controls.Add(orderingOptions);
         query.Margin = new Padding(0, 16, 0, 15);
         content.Controls.Add(query);
         content.Controls.Add(metrics);
@@ -167,8 +279,6 @@ internal sealed class DemoWindow : Form
 
         scenarioSelect.Margin = new Padding(0, 0, 0, 9);
         degreeSelect.Margin = new Padding(0, 3, 0, 0);
-        preserveOrder.Margin = new Padding(0, 2, 0, 0);
-        relaxOrder.Margin = new Padding(0, 2, 0, 0);
         renderDetails.Margin = new Padding(0, 8, 0, 0);
         sidebar.Controls.Add(renderDetails, 0, 1);
         return sidebar;
@@ -185,10 +295,10 @@ internal sealed class DemoWindow : Form
         };
         degreeSelect.Parent!.Visible = SelectedScenario == Scenario.Execution;
         var ordering = SelectedScenario == Scenario.Ordering;
+        comparison.Font = ordering ? orderingTimingsFont : comparisonFont;
         secondAction.Visible = !ordering;
-        preserveOrder.Visible = ordering;
-        relaxOrder.Visible = ordering;
-        preserveOrder.Checked = relaxOrder.Checked = false;
+        anyTiles.Checked = true;
+        anyTiles.Parent!.Visible = ordering;
         ShowQuery(second: !ordering);
         SetRenderControls(running: false);
         ShowReference();
@@ -225,6 +335,7 @@ internal sealed class DemoWindow : Form
 
     private void ShowReference()
     {
+        orderingTiles.Clear();
         preview.ShowFrame(reference, null);
         renderDetails.Text = "";
         metrics.Text = SelectedScenario == Scenario.PixelAnalysis
@@ -274,6 +385,7 @@ internal sealed class DemoWindow : Form
         {
             if (!IsDisposed)
             {
+                orderingTiles.Clear();
                 comparison.Text = exception.Message;
                 metrics.Text = "Run failed";
             }
@@ -315,6 +427,7 @@ internal sealed class DemoWindow : Form
         };
         workers.Clear();
         completed.Clear();
+        orderingTiles.Clear();
         frame?.Dispose();
         frame = new Bitmap(settings.Width, settings.Height, PixelFormat.Format32bppArgb);
         using (var graphics = Graphics.FromImage(frame))
@@ -323,21 +436,35 @@ internal sealed class DemoWindow : Form
         // Keep timer-driven text changes out of the scenario selector's layout.
         metrics.AutoSize = comparison.AutoSize = false;
         metrics.Size = new Size(comparison.MaximumSize.Width, metrics.Font.Height + 4);
-        comparison.Size = new Size(comparison.MaximumSize.Width, 2 * comparison.Font.Height + 4);
+        var comparisonLines = scenario == Scenario.Ordering ? PrefixLength + 2 : 2;
+        comparison.Size = new Size(comparison.MaximumSize.Width, comparisonLines * comparison.Font.Height + 4);
         metrics.Text = mode;
-        comparison.Text = $"0 / {tileCount} tiles · Workers seen: 0";
+        if (scenario == Scenario.Ordering)
+            ShowOrderingTimings();
+        else
+            comparison.Text = $"0 / {tileCount} tiles · Workers seen: 0";
         ShowSettings(settings);
         wallClock.Restart();
         refresh.Start();
 
+        long? firstReceivedAt = null;
+        void ReceiveOrderingTile(TileResult tile)
+        {
+            var receivedAt = Stopwatch.GetTimestamp();
+            firstReceivedAt ??= receivedAt;
+            completed.Enqueue((tile, Stopwatch.GetElapsedTime(firstReceivedAt.Value, receivedAt)));
+        }
+
+        void ReceiveTile(TileResult tile) => completed.Enqueue((tile, TimeSpan.Zero));
+
         var result = await Task.Run(() => scenario switch
         {
             Scenario.Ordering => renderer.RenderPrefix(tiles, settings, PrefixLength,
-                second, releaseOrder, completed.Enqueue, token),
+                second, releaseOrder, ReceiveOrderingTile, token),
             Scenario.PreviewDelivery => renderer.RenderWithMerge(tiles, settings,
                 second ? ParallelMergeOptions.FullyBuffered : ParallelMergeOptions.NotBuffered,
-                completed.Enqueue, token),
-            _ => renderer.Render(tiles, settings, second, completed.Enqueue, cancellationToken: token, degree: cap)
+                ReceiveTile, token),
+            _ => renderer.Render(tiles, settings, second, ReceiveTile, cancellationToken: token, degree: cap)
         }, token);
         token.ThrowIfCancellationRequested();
         if (IsDisposed)
@@ -347,10 +474,7 @@ internal sealed class DemoWindow : Form
         metrics.Text = $"{mode} · {Seconds(result.Elapsed)}";
 
         if (scenario == Scenario.Ordering)
-        {
-            ShowPrefixResult(result.Tiles, tiles, settings);
             return;
-        }
 
         cachedFrame = (result.Tiles, settings);
         var hash = Renderer.Fingerprint(Renderer.Assemble(result.Tiles, settings));
@@ -360,17 +484,22 @@ internal sealed class DemoWindow : Form
             ShowExecutionResult(second && cap.HasValue, (result.Elapsed, hash));
     }
 
-    private void ShowPrefixResult(TileResult[] results, Tile[] source, RenderSettings settings)
+    private static int TileIndex(Tile tile, RenderSettings settings)
     {
         var columns = (settings.Width + settings.TileSize - 1) / settings.TileSize;
-        int Index(Tile tile) => tile.Y / settings.TileSize * columns + tile.X / settings.TileSize;
-        var ids = results.Select(result => Index(result.Bounds)).ToArray();
-        var prefix = source.Take(PrefixLength).Select(Index);
-        var matchingSet = ids.Order().SequenceEqual(prefix);
-        comparison.Text = "Received tile IDs (zero-based)\n" +
-            string.Join("  ", ids.Take(6).Select(id => id.ToString("00"))) + "\n" +
-            string.Join("  ", ids.Skip(6).Select(id => id.ToString("00"))) + "\n" +
-            (matchingSet ? "Selected set matches the prefix" : "Selected set differs from the prefix");
+        return tile.Y / settings.TileSize * columns + tile.X / settings.TileSize;
+    }
+
+    private void ShowOrderingTimings()
+    {
+        var entries = orderingTiles.Select(tile => $"{tile.Id,-4:00} {Microseconds(tile.Received),13}");
+        var rows = new List<string>
+        {
+            $"{displayed} / {tileCount} tiles · Workers seen: {workers.Count}",
+            $"{"Tile",-4} {"Received",13}"
+        };
+        rows.AddRange(entries);
+        comparison.Text = string.Join("\n", rows);
     }
 
     private void ShowExecutionResult(bool capped, (TimeSpan Elapsed, string Hash) result)
@@ -434,9 +563,11 @@ internal sealed class DemoWindow : Form
         if (frame is null)
             return;
 
+        var orderingSettings = SelectedScenario == Scenario.Ordering ? lastSettings : null;
         var changed = false;
-        while (completed.TryDequeue(out var result))
+        while (completed.TryDequeue(out var entry))
         {
+            var (result, received) = entry;
             var tile = result.Bounds;
             var data = frame.LockBits(tile.Bounds, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
             try
@@ -450,6 +581,8 @@ internal sealed class DemoWindow : Form
             }
 
             preview.LastTile = tile.Bounds;
+            if (orderingSettings is not null)
+                orderingTiles.Add((TileIndex(tile, orderingSettings), received));
             displayed++;
             workers.Add(result.Worker);
             changed = true;
@@ -458,12 +591,17 @@ internal sealed class DemoWindow : Form
         metrics.Text = $"{mode} · {Seconds(wallClock.Elapsed)}";
         if (changed)
         {
-            comparison.Text = $"{displayed} / {tileCount} tiles · Workers seen: {workers.Count}";
+            if (orderingSettings is null)
+                comparison.Text = $"{displayed} / {tileCount} tiles · Workers seen: {workers.Count}";
+            else
+                ShowOrderingTimings();
             preview.Invalidate();
         }
     }
 
     private static string Seconds(TimeSpan elapsed) => FormattableString.Invariant($"{elapsed.TotalSeconds:F2} s");
+
+    private static string Microseconds(TimeSpan elapsed) => FormattableString.Invariant($"{elapsed.TotalMicroseconds:0.0} μs");
 
     private static FlowLayoutPanel Flow() =>
         new() { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
@@ -473,8 +611,8 @@ internal sealed class DemoWindow : Form
         var analysis = SelectedScenario == Scenario.PixelAnalysis;
         firstAction.Enabled = secondAction.Enabled = !running && (!analysis || cachedFrame.HasValue);
         samples.Enabled = !running && !analysis;
-        scenarioSelect.Enabled = degreeSelect.Enabled = preserveOrder.Enabled = !running;
-        relaxOrder.Enabled = !running && preserveOrder.Checked;
+        scenarioSelect.Enabled = degreeSelect.Enabled = !running;
+        anyTiles.Parent!.Enabled = !running;
         stopReset.Enabled = running || reference is not null;
         stopReset.Font = running ? stopButtonBold : Font;
     }
@@ -561,12 +699,14 @@ internal sealed class DemoWindow : Form
         }
     }
 
-    private sealed class SidebarCheckBox : CheckBox
+    private sealed class SidebarRadioButton : RadioButton
     {
-        public SidebarCheckBox()
+        public SidebarRadioButton()
         {
             AutoSize = true;
             ForeColor = Ink;
+            Margin = new Padding(0, 2, 0, 0);
+            DoubleBuffered = true;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -577,13 +717,16 @@ internal sealed class DemoWindow : Form
                 return;
             }
 
-            var state = Checked ? CheckBoxState.CheckedDisabled : CheckBoxState.UncheckedDisabled;
-            var glyph = CheckBoxRenderer.GetGlyphSize(e.Graphics, state);
-            CheckBoxRenderer.DrawCheckBox(e.Graphics, new Point(0, (Height - glyph.Height) / 2), state);
+            using var background = new SolidBrush(BackColor);
+            e.Graphics.FillRectangle(background, ClientRectangle);
+            var state = Checked ? RadioButtonState.CheckedDisabled : RadioButtonState.UncheckedDisabled;
+            var glyph = RadioButtonRenderer.GetGlyphSize(e.Graphics, state);
+            RadioButtonRenderer.DrawRadioButton(e.Graphics, new Point(0, (Height - glyph.Height) / 2), state);
             var textLeft = glyph.Width + 4;
             var textBounds = new Rectangle(textLeft, 0, Width - textLeft, Height);
             TextRenderer.DrawText(e.Graphics, Text, Font, textBounds, Muted,
-                TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
+                TextFormatFlags.PreserveGraphicsClipping | TextFormatFlags.PreserveGraphicsTranslateTransform);
         }
     }
 

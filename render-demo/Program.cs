@@ -16,7 +16,7 @@ internal static class Program
             if (args is ["--benchmark", ..])
                 return Benchmark(renderer, args);
             if (args is ["--snapshot", var destination, ..])
-                return Snapshot(renderer, destination, ReadArgument(args, 2, 1));
+                return Snapshot(renderer, destination, ReadArgument(args, 2, 1, RenderSettings.MaximumSamples, "Samples"));
             if (args.Length != 0)
                 throw new ArgumentException("Use --benchmark [runs] [samples] or --snapshot <image.png> [samples].");
 
@@ -34,8 +34,8 @@ internal static class Program
     private static int Benchmark(Renderer renderer, string[] args)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        var runs = ReadArgument(args, 1, 3);
-        var samples = ReadArgument(args, 2, RenderSettings.Full.Samples);
+        var runs = ReadArgument(args, 1, 3, 256, "Runs");
+        var samples = ReadArgument(args, 2, RenderSettings.Full.Samples, RenderSettings.MaximumSamples, "Samples");
         var warmup = new RenderSettings(320, 180, 32, 1);
         var warmupTiles = Renderer.CreateTiles(warmup);
         for (var i = 0; i < 3; i++)
@@ -112,12 +112,12 @@ internal static class Program
         return 0;
     }
 
-    private static int ReadArgument(string[] args, int index, int fallback)
+    private static int ReadArgument(string[] args, int index, int fallback, int maximum, string name)
     {
         if (index >= args.Length)
             return fallback;
-        if (int.TryParse(args[index], out var value) && value is > 0 and <= 256)
+        if (int.TryParse(args[index], out var value) && value > 0 && value <= maximum)
             return value;
-        throw new ArgumentException("Runs and samples must be integers from 1 to 256.");
+        throw new ArgumentException($"{name} must be an integer from 1 to {maximum}.");
     }
 }

@@ -14,6 +14,7 @@ internal sealed record RenderResult(TileResult[] Tiles, TimeSpan Elapsed,
     TimeSpan? FirstReceived = null, TimeSpan? LastReceived = null);
 internal sealed record RenderSettings(int Width, int Height, int TileSize, int Samples)
 {
+    public const int MaximumSamples = 1024;
     public static RenderSettings Full => new(640, 360, 32, 10);
 }
 

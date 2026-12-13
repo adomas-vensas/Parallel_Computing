@@ -9,7 +9,7 @@ Double-click `run_demo.cmd` or run the command below. The scenario selector and 
 | Scenario | What to run |
 |---|---|
 | **Execution** | Run sequential LINQ and default PLINQ with the same samples. Set **Task cap** to **2** and rerun PLINQ to compare the times and image fingerprints. During an expensive run, click **Reset** to signal the cancellation token. |
-| **Ordering** | Click **Run preview** with both options off to render any twelve tiles. Turn on **Preserve input order** and run again to render the first twelve. With input order enabled, **Release order after Take** keeps the same selection and lets results arrive in any order. The sidebar lists the zero-based IDs in the order received. |
+| **Ordering** | Choose **Any 12 tiles**, **First 12 in input order**, or **First 12, any delivery order**, then click **Run preview**. The last two options select tiles 0 through 11. The last option lets those tiles arrive in any order. The sidebar lists each tile and its receipt time in microseconds since the first tile arrived. |
 | **Preview delivery** | Compare **Incremental preview** and **Fully buffered**. The app records the first and last tile at the point where the consumer receives each result. |
 | **Pixel analysis** | After a full-frame run, select **LINQ histogram** or **PLINQ histogram**. Both analyze the last completed full frame. The PLINQ result is checked against the sequential bins. |
 

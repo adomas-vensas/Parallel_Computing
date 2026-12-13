@@ -40,9 +40,9 @@ Splitting the work and gathering the results both take time. If each tile is exp
 
 ## 8–15 min · Control how much work runs, and stop it
 
-*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), then switch to the Classroom app. Leave the sample count at 10. Point to the queries in the sidebar and click **Run sequential**.]*
+*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), then switch to the Classroom app. Select **Execution**, set **Samples per pixel** to **10** and **Task cap** to **Default**, then click **Run sequential**.]*
 
-Let’s run the two queries. They render the same tiles at the same settings. In this first run the worker count stays at one. As new tiles arrive, the window can still update because the query itself is running in the background. Moving that query off the UI thread keeps the window responsive. It still leaves the sequential query with one thread rendering tiles.
+Both queries render the same tiles at the same settings. At ten samples per pixel, the renderer checks ten spots to decide each pixel’s color. In the sequential run, one background thread renders the tiles one at a time. The window can still update as each tile arrives.
 
 *[Wait for the sequential run to finish, then click **Run PLINQ**. Point to the worker count as it changes and to the fingerprint when both runs are available.]*
 
@@ -60,13 +60,13 @@ Suppose this is an editor, and the user wants to keep working while the preview 
 
 *[Show [30 · DEMO](presentation_images/plinq-30-demo.png) as you switch back to the app. Set **Task cap** to **2** and click **Run PLINQ** without changing the sample count. Compare the capped run with the default run in the sidebar.]*
 
-The worker count in a trace tells us what happened during that execution, and the scheduler still decides where the work runs.
+**Workers seen** counts the distinct threads that have finished at least one tile during this run. The scheduler decides which threads do the work, so that count can vary from run to run.
 
 That distinction matters in an editor. If a render is the only thing running, it may make sense to let PLINQ use its default. If a background preview runs alongside other CPU-heavy work, a smaller cap can be a reasonable trade. I might get a slower preview and a more responsive editing session. The way to evaluate that choice is to measure both the preview and the activity I’m trying to keep responsive.
 
 There’s another editor problem. The user can change the camera before a preview finishes, which makes the current render obsolete. That’s a reason to stop the query before it produces its final array.
 
-*[Increase the sample count for this run, start **Run PLINQ**, then click **Reset** while the tiles are coming in. Return the sample selector to 10 and Task cap to Default afterward. Point to the cancellation call in the sidebar query.]*
+*[Set **Samples per pixel** to **1024** for this run, start **Run PLINQ**, then click **Reset** while the tiles are coming in. Point to the cancellation call in the sidebar query. Return **Samples per pixel** to **10** and **Task cap** to **Default** before continuing.]*
 
 ```csharp
 var renderedTiles = tiles.AsParallel()
@@ -88,7 +88,7 @@ Start with tile #1, at the top left of the list. It arrives first, carrying its 
 
 So far, we’ve looked at where to place each tile after it arrives. Now I want to choose which tiles to render in the first place. For this preview, I want a strip of twelve tiles starting at the top-left corner. The tile list goes across each row from left to right, so the strip I want is tiles **0 through 11**.
 
-*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), switch to **Ordering**, and click **Run preview** with both options unchecked. Point to the preview and the tile IDs in the sidebar.]*
+*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), switch to **Ordering**, and click **Run preview** with **Any 12 tiles** selected. Point to the preview and the tile IDs in the sidebar.]*
 
 ```csharp
 tiles.AsParallel()
@@ -96,9 +96,9 @@ tiles.AsParallel()
   .Select(RenderTile);
 ```
 
-This query uses `Take(12)` without asking PLINQ to preserve the order of the list. It gives me twelve tiles, but they can come from different parts of the image. The sidebar shows which ones this run picked.
+This query uses `Take(12)` directly on the tile array. In this demo, both runs can fill the same strip, so watch the order of the IDs in the **Received** list. The first tile received is the zero point. Each later time is the number of microseconds since that first receipt. The total run time above the list is in seconds.
 
-*[Turn on **Preserve input order** and click **Run preview**. Point to the strip at the top left and the IDs 0 through 11.]*
+*[Select **First 12 in input order** and click **Run preview**. Point to the strip at the top left and the IDs 0 through 11.]*
 
 ```csharp
 tiles.AsParallel()
@@ -107,23 +107,21 @@ tiles.AsParallel()
   .Select(RenderTile);
 ```
 
-Here I add `AsOrdered()` before `Take(12)`. Now “first” means first in the original list, so I get tiles 0 through 11 and the same strip each time. That works because I know how the list is laid out. If the list could be rearranged, I’d select the strip by coordinates.
+Here I add `AsOrdered()` before `Take(12)`. The query now guarantees that I get tiles 0 through 11 in that order. The workers can finish out of order, and the window can paint several tiles in one update. The list shows the order in which the app received them. If the tile list could be rearranged, I’d select the strip by coordinates.
 
 Once the ordered `Take(12)` has picked the region, I can put `AsUnordered()` after it if the image assembler can accept those same tiles in any order. That keeps the choice of tiles fixed and relaxes the requirement on the rest of the pipeline.
 
-*[Optionally turn on **Release order after Take** and click **Run preview**. The app verifies that the same set was selected. Point to `Take(12)` before `Select` in the query.]*
+*[Optionally select **First 12, any delivery order** and click **Run preview**. Point to the strip in the preview and to `Take(12)` before `Select` in the query.]*
 
 I also put `Take` before the expensive part. We choose a set of tile descriptions first, then render the chosen tiles. This way the query expresses which work has to happen before we start computing pixels.
-
-There are three useful orders here. The tiles have an **input order** in the list. Workers have a **completion order**, based on when they finish. The consumer sees a **result order**, which depends on the query. `AsOrdered()` constrains the result order. The workers can still finish their calculations independently.
 
 *[Teaching reference. [Microsoft’s PLINQ order-preservation guide](https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/order-preservation-in-plinq)]*
 
 ## 20–24 min · Decide when the preview gets its first result
 
-*[Show [65 · Preview delivery](presentation_images/plinq-65-preview-delivery.png). Trace the three events across the top. Show [30 · DEMO](presentation_images/plinq-30-demo.png), then select **Preview delivery** in the app, run **Incremental preview**, then **Fully buffered** with the same samples. Point to the first and last tile times.]*
+*[Show [65 · Preview delivery](presentation_images/plinq-65-preview-delivery.png). Trace the three events across the top. Show [30 · DEMO](presentation_images/plinq-30-demo.png), then select **Preview delivery** in the app. At **10 samples per pixel**, run **Incremental preview**, then **Fully buffered**. Point to the first and last tile times.]*
 
-Here’s a different question about previews. How long do I have to wait before I can see the first tile? The time when the worker finishes a tile is one event. The time when the query hands that tile to my consumer is another. Painting it in the window is a third. In Execution the preview reports completion from inside the render call. In Preview delivery our consumer enumerates the query. The timer measures when the consumer actually receives each result.
+In Ordering, the clock started when the first tile reached the app. Here I want to measure that initial wait, so the clock starts when the query begins. A worker finishes a tile, PLINQ hands the result to the app, and the window paints it. The two times in the sidebar tell us when the app received the first and last tiles.
 
 ```csharp
 var preview = tiles.AsParallel()
