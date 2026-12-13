@@ -4,12 +4,12 @@ This Windows demo renders a simplified version of Christophe Seux’s *Classroom
 
 ## Present it
 
-Double-click `run_demo.cmd` or run the command below. The scenario selector and the active query are in the right sidebar.
+Double-click `run_demo.cmd` or run the command below. Choose a scenario and a query in the right sidebar, then click **Run**.
 
 | Scenario | What to run |
 |---|---|
-| **Execution** | Run sequential LINQ and default PLINQ with the same samples. Set **Task cap** to **2** and rerun PLINQ to compare the times and image fingerprints. During an expensive run, click **Reset** to signal the cancellation token. |
-| **Ordering** | Choose **Any 12 tiles**, **First 12 in input order**, or **First 12, any delivery order**, then click **Run preview**. The last two options select tiles 0 through 11. The last option lets those tiles arrive in any order. The sidebar lists each tile and its receipt time in microseconds since the first tile arrived. |
+| **Execution** | Compare **Sequential LINQ** and **PLINQ** with the same samples. Set **Task cap** to **2** and rerun PLINQ to compare the times and image fingerprints. During an expensive run, click **Reset** to signal the cancellation token. |
+| **Ordering** | Choose **Any 12 tiles**, **First 12 in input order**, or **First 12, any delivery order**. The last two options select tiles 0 through 11. The last option lets those tiles arrive in any order. The sidebar lists each tile and its receipt time in microseconds since the first tile arrived. |
 | **Preview delivery** | Compare **Incremental preview** and **Fully buffered**. The app records the first and last tile at the point where the consumer receives each result. |
 | **Pixel analysis** | After a full-frame run, select **LINQ histogram** or **PLINQ histogram**. Both analyze the last completed full frame. The PLINQ result is checked against the sequential bins. |
 

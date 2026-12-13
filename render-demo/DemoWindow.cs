@@ -23,16 +23,15 @@ internal sealed class DemoWindow : Form
     private readonly Renderer renderer;
     private readonly Bitmap? reference;
     private readonly Preview preview = new() { Dock = DockStyle.Fill };
-    private readonly Button firstAction = MakeButton("Run sequential");
-    private readonly Button secondAction = MakeButton("Run PLINQ");
+    private readonly Button run = MakeButton("Run");
     private readonly Button stopReset = MakeButton("Reset");
     private readonly Font stopButtonBold = new("Segoe UI", 10, FontStyle.Bold);
     private readonly ComboBox scenarioSelect = Choice(271, "Execution", "Ordering", "Preview delivery", "Pixel analysis");
     private readonly ComboBox degreeSelect = Choice(96, "Default", "1", "2", "4");
     private readonly Label degreeLabel = MakeLabel("Task cap", 10, Muted);
-    private readonly SidebarRadioButton anyTiles = new() { Text = "Any 12 tiles", Checked = true };
-    private readonly SidebarRadioButton preserveOrder = new() { Text = "First 12 in input order" };
-    private readonly SidebarRadioButton relaxOrder = new() { Text = "First 12, any delivery order" };
+    private readonly SidebarRadioButton firstOption = new() { Checked = true };
+    private readonly SidebarRadioButton secondOption = new();
+    private readonly SidebarRadioButton thirdOption = new();
     private readonly QuerySnippet query = new();
     private readonly Label metrics = MakeLabel("", 14, Accent);
     private readonly Label comparison = MakeLabel("", 11, Muted);
@@ -92,27 +91,26 @@ internal sealed class DemoWindow : Form
 
         var toolbar = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1, Margin = Padding.Empty
+            Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, Margin = Padding.Empty
         };
-        for (var column = 0; column < 4; column++)
+        for (var column = 0; column < 3; column++)
             toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         root.Controls.Add(toolbar, 0, 1);
 
-        toolbar.Controls.Add(firstAction, 0, 0);
-        toolbar.Controls.Add(secondAction, 1, 0);
+        toolbar.Controls.Add(run, 0, 0);
         var samplesLabel = MakeLabel("Samples per pixel", 11, Muted);
         samplesLabel.Anchor = AnchorStyles.Left;
-        toolbar.Controls.Add(samplesLabel, 2, 0);
+        toolbar.Controls.Add(samplesLabel, 1, 0);
         samples.Value = RenderSettings.Full.Samples;
         samples.Anchor = AnchorStyles.Left;
         samples.Margin = new Padding(4, 0, 0, 0);
-        toolbar.Controls.Add(samples, 3, 0);
+        toolbar.Controls.Add(samples, 2, 0);
 
         stopReset.Anchor = AnchorStyles.Right;
         stopReset.Margin = Padding.Empty;
-        toolbar.Controls.Add(stopReset, 5, 0);
+        toolbar.Controls.Add(stopReset, 4, 0);
 
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -125,19 +123,17 @@ internal sealed class DemoWindow : Form
             body.Margin.Right + sidebar.Margin.Right, 0);
 
         scenarioSelect.SelectedIndexChanged += (_, _) => SelectScenario();
-        degreeSelect.SelectedIndexChanged += (_, _) => ShowQuery(second: true);
-        foreach (var option in new[] { anyTiles, preserveOrder, relaxOrder })
+        degreeSelect.SelectedIndexChanged += (_, _) => ShowQuery(second: !firstOption.Checked);
+        foreach (var option in new[] { firstOption, secondOption, thirdOption })
         {
             option.CheckedChanged += (_, _) =>
             {
-                if (option.Checked && SelectedScenario == Scenario.Ordering)
-                    ShowQuery(second: option != anyTiles);
+                if (option.Checked)
+                    ShowQuery(second: option != firstOption);
             };
         }
         refresh.Tick += (_, _) => ShowProgress();
-        firstAction.Click += async (_, _) =>
-            await RunAsync(second: SelectedScenario == Scenario.Ordering && !anyTiles.Checked);
-        secondAction.Click += async (_, _) => await RunAsync(second: true);
+        run.Click += async (_, _) => await RunAsync(second: !firstOption.Checked);
         stopReset.Click += (_, _) => StopOrReset();
         FormClosing += (_, _) => activeRender?.Cancel();
         FormClosed += (_, _) =>
@@ -257,19 +253,19 @@ internal sealed class DemoWindow : Form
         content.AutoScroll = true;
         content.Controls.Add(MakeLabel("Scenario", 10, Muted));
         content.Controls.Add(scenarioSelect);
+        var queryOptions = new FlowLayoutPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, Margin = Padding.Empty
+        };
+        queryOptions.Controls.AddRange([firstOption, secondOption, thirdOption]);
+        content.Controls.Add(queryOptions);
         var degreeRow = Flow();
         degreeRow.Dock = DockStyle.None;
         degreeRow.AutoSize = true;
         degreeRow.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         degreeRow.Controls.AddRange([degreeLabel, degreeSelect]);
         content.Controls.Add(degreeRow);
-        var orderingOptions = new FlowLayoutPanel
-        {
-            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown,
-            WrapContents = false, Margin = Padding.Empty
-        };
-        orderingOptions.Controls.AddRange([anyTiles, preserveOrder, relaxOrder]);
-        content.Controls.Add(orderingOptions);
         query.Margin = new Padding(0, 16, 0, 15);
         content.Controls.Add(query);
         content.Controls.Add(metrics);
@@ -286,20 +282,19 @@ internal sealed class DemoWindow : Form
 
     private void SelectScenario()
     {
-        (firstAction.Text, secondAction.Text) = SelectedScenario switch
+        (firstOption.Text, secondOption.Text, thirdOption.Text) = SelectedScenario switch
         {
-            Scenario.Ordering => ("Run preview", ""),
-            Scenario.PreviewDelivery => ("Incremental preview", "Fully buffered"),
-            Scenario.PixelAnalysis => ("LINQ histogram", "PLINQ histogram"),
-            _ => ("Run sequential", "Run PLINQ")
+            Scenario.Ordering => ("Any 12 tiles", "First 12 in input order", "First 12, any delivery order"),
+            Scenario.PreviewDelivery => ("Incremental preview", "Fully buffered", ""),
+            Scenario.PixelAnalysis => ("LINQ histogram", "PLINQ histogram", ""),
+            _ => ("Sequential LINQ", "PLINQ", "")
         };
         degreeSelect.Parent!.Visible = SelectedScenario == Scenario.Execution;
         var ordering = SelectedScenario == Scenario.Ordering;
         comparison.Font = ordering ? orderingTimingsFont : comparisonFont;
-        secondAction.Visible = !ordering;
-        anyTiles.Checked = true;
-        anyTiles.Parent!.Visible = ordering;
-        ShowQuery(second: !ordering);
+        firstOption.Checked = true;
+        thirdOption.Visible = ordering;
+        ShowQuery(second: false);
         SetRenderControls(running: false);
         ShowReference();
     }
@@ -309,14 +304,14 @@ internal sealed class DemoWindow : Form
         var scenario = SelectedScenario;
         var code = scenario switch
         {
-            Scenario.Execution when !second => "tiles.Where(InRegion)\n  .Select(RenderTile)\n  .ToArray();",
-            Scenario.Execution => "tiles.AsParallel()\n  .WithCancellation(token)\n" +
+            Scenario.Execution when !second => "tiles\n  .Where(InRegion)\n  .Select(RenderTile)\n  .ToArray();",
+            Scenario.Execution => "tiles\n  .AsParallel()\n  .WithCancellation(token)\n" +
                 (TaskCap is int cap ? $"  .WithDegreeOfParallelism({cap})\n" : "") +
                 "  .Where(InRegion)\n  .Select(RenderTile)\n  .ToArray();",
-            Scenario.Ordering => "tiles.AsParallel()\n" + (second ? "  .AsOrdered()\n" : "") +
-                "  .Take(12)\n" + (second && relaxOrder.Checked ? "  .AsUnordered()\n" : "") +
+            Scenario.Ordering => "tiles\n  .AsParallel()\n" + (second ? "  .AsOrdered()\n" : "") +
+                "  .Take(12)\n" + (thirdOption.Checked ? "  .AsUnordered()\n" : "") +
                 "  .Select(RenderTile);",
-            Scenario.PreviewDelivery => "tiles.AsParallel()\n  .WithMergeOptions(\n    ParallelMergeOptions.\n      " +
+            Scenario.PreviewDelivery => "tiles\n  .AsParallel()\n  .WithMergeOptions(\n    ParallelMergeOptions.\n      " +
                 (second ? "FullyBuffered" : "NotBuffered") + ")\n  .Select(RenderTile);\nforeach (var tile in query) …",
             Scenario.PixelAnalysis when second => "cachedTiles.AsParallel()\n  .Aggregate(\n    () => new int[256],\n    CountPixelsIntoBins,\n    AddBinCounts,\n    bins => bins);",
             _ => "foreach (var tile\n    in cachedTiles)\n  CountPixelsIntoBins(\n    bins, tile);"
@@ -324,7 +319,7 @@ internal sealed class DemoWindow : Form
         string[] highlighted = scenario switch
         {
             Scenario.Execution when second =>
-                ["tiles.AsParallel()", ".WithCancellation(", ".WithDegreeOfParallelism("],
+                [".AsParallel()", ".WithCancellation(", ".WithDegreeOfParallelism("],
             Scenario.Ordering when second => [".AsOrdered()", ".AsUnordered()"],
             Scenario.PreviewDelivery => [second ? "FullyBuffered" : "NotBuffered"],
             Scenario.PixelAnalysis when second => ["cachedTiles.AsParallel()", ".Aggregate(", "AddBinCounts,"],
@@ -408,7 +403,7 @@ internal sealed class DemoWindow : Form
         var scenario = SelectedScenario;
         var settings = RenderSettings.Full with { Samples = (int)samples.Value };
         var cap = TaskCap;
-        var releaseOrder = relaxOrder.Checked;
+        var releaseOrder = scenario == Scenario.Ordering && thirdOption.Checked;
         if (lastSettings != settings)
         {
             lastSettings = settings;
@@ -609,10 +604,10 @@ internal sealed class DemoWindow : Form
     private void SetRenderControls(bool running)
     {
         var analysis = SelectedScenario == Scenario.PixelAnalysis;
-        firstAction.Enabled = secondAction.Enabled = !running && (!analysis || cachedFrame.HasValue);
+        run.Enabled = !running && (!analysis || cachedFrame.HasValue);
         samples.Enabled = !running && !analysis;
         scenarioSelect.Enabled = degreeSelect.Enabled = !running;
-        anyTiles.Parent!.Enabled = !running;
+        firstOption.Parent!.Enabled = !running;
         stopReset.Enabled = running || reference is not null;
         stopReset.Font = running ? stopButtonBold : Font;
     }

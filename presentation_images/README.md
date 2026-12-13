@@ -2,6 +2,8 @@
 
 The PNGs are full-slide 1920 × 1080 images. The [speaking script](../plinq-presentation.md) gives the full stage directions.
 
+In the demo, select a query with the radio buttons, then click **Run**.
+
 | Time | Images and demo cues |
 |---|---|
 | **0–3 min** | [1 · Title slide](plinq-1-title.png) → [5 · Partial frame](plinq-5-partial-frame.png). |
