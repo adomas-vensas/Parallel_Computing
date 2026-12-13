@@ -9,7 +9,7 @@ In the demo, select a query with the radio buttons, then click **Run**.
 | **0–3 min** | [1 · Title slide](plinq-1-title.png) → [5 · Partial frame](plinq-5-partial-frame.png). |
 | **3–8 min** | [20 · Sequential LINQ and PLINQ](plinq-20-sequential-vs-plinq.png) → [25 · How PLINQ runs the tile query](plinq-25-partition-execute-collect.png). |
 | **8–15 min** | Show [30 · DEMO](plinq-30-demo.png), then run sequential and default PLINQ in **Execution**. Show [55 · Execution controls](plinq-55-execution-controls.png), show [30 · DEMO](plinq-30-demo.png) again, then repeat with Task cap set to **2**. Start a heavier run and cancel it with **Reset**. |
-| **15–20 min** | [45 · Put them back by coordinates](plinq-45-assemble-by-coordinates.png) → [30 · DEMO](plinq-30-demo.png). In **Ordering**, run **Take 12 in any order** and then **Take 12 in input order**. Compare the images and the tile IDs. |
+| **15–20 min** | [45 · Put them back by coordinates](plinq-45-assemble-by-coordinates.png) → [30 · DEMO](plinq-30-demo.png). In **Ordering**, run **Take first 12 in any order** and then **Take first 12 in input order**. Compare the images and the tile IDs. |
 | **20–24 min** | [65 · Preview delivery](plinq-65-preview-delivery.png) → [30 · DEMO](plinq-30-demo.png). Run **Incremental preview** and **Fully buffered**, comparing the first and last tile times. |
 | **24–27 min** | Use [30 · DEMO](plinq-30-demo.png) if switching back to the app. Run both histograms in **Pixel analysis**. Show [70 · Histogram reduction](plinq-70-histogram-reduction.png) to explain the partition-local counts and final combine step. |
 | **27–30 min** | [35 · Benchmark results](plinq-35-benchmark-results.png) → [75 · Conclusion](plinq-75-conclusion.png). |

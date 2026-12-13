@@ -283,7 +283,7 @@ internal sealed class DemoWindow : Form
     {
         (firstOption.Text, secondOption.Text) = SelectedScenario switch
         {
-            Scenario.Ordering => ("Take 12 in any order", "Take 12 in input order"),
+            Scenario.Ordering => ("Take first 12 in any order", "Take first 12 in input order"),
             Scenario.PreviewDelivery => ("Incremental preview", "Fully buffered"),
             Scenario.PixelAnalysis => ("LINQ histogram", "PLINQ histogram"),
             _ => ("Sequential LINQ", "PLINQ")
