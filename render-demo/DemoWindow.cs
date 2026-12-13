@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Windows.Forms.VisualStyles;
 
 namespace RenderDemo;
 
@@ -28,8 +29,8 @@ internal sealed class DemoWindow : Form
     private readonly ComboBox scenarioSelect = Choice(271, "Execution", "Ordering", "Preview delivery", "Pixel analysis");
     private readonly ComboBox degreeSelect = Choice(96, "Default", "1", "2", "4");
     private readonly Label degreeLabel = MakeLabel("Task cap", 10, Muted);
-    private readonly CheckBox preserveOrder = new() { Text = "Preserve input order", AutoSize = true, ForeColor = Ink };
-    private readonly CheckBox relaxOrder = new() { Text = "Release order after Take", AutoSize = true, ForeColor = Ink };
+    private readonly SidebarCheckBox preserveOrder = new() { Text = "Preserve input order" };
+    private readonly SidebarCheckBox relaxOrder = new() { Text = "Release order after Take" };
     private readonly QuerySnippet query = new();
     private readonly Label metrics = MakeLabel("", 14, Accent);
     private readonly Label comparison = MakeLabel("", 11, Muted);
@@ -108,17 +109,19 @@ internal sealed class DemoWindow : Form
         toolbar.Padding = new Padding(body.Margin.Left + preview.Margin.Left, 0,
             body.Margin.Right + sidebar.Margin.Right, 0);
 
-        scenarioSelect.SelectedIndexChanged += async (_, _) =>
-        {
-            SelectScenario();
-            if (SelectedScenario == Scenario.Ordering)
-                await RunAsync(second: false);
-        };
+        scenarioSelect.SelectedIndexChanged += (_, _) => SelectScenario();
         degreeSelect.SelectedIndexChanged += (_, _) => ShowQuery(second: true);
-        preserveOrder.Click += async (_, _) => await RunAsync(second: preserveOrder.Checked);
-        relaxOrder.Click += async (_, _) => await RunAsync(second: true);
+        preserveOrder.Click += (_, _) =>
+        {
+            relaxOrder.Enabled = preserveOrder.Checked;
+            if (!preserveOrder.Checked)
+                relaxOrder.Checked = false;
+            ShowQuery(second: preserveOrder.Checked);
+        };
+        relaxOrder.Click += (_, _) => ShowQuery(second: preserveOrder.Checked);
         refresh.Tick += (_, _) => ShowProgress();
-        firstAction.Click += async (_, _) => await RunAsync(second: false);
+        firstAction.Click += async (_, _) =>
+            await RunAsync(second: SelectedScenario == Scenario.Ordering && preserveOrder.Checked);
         secondAction.Click += async (_, _) => await RunAsync(second: true);
         stopReset.Click += (_, _) => StopOrReset();
         FormClosing += (_, _) => activeRender?.Cancel();
@@ -175,14 +178,17 @@ internal sealed class DemoWindow : Form
     {
         (firstAction.Text, secondAction.Text) = SelectedScenario switch
         {
-            Scenario.Ordering => ("Any 12 tiles", "First 12 tiles"),
+            Scenario.Ordering => ("Run preview", ""),
             Scenario.PreviewDelivery => ("Incremental preview", "Fully buffered"),
             Scenario.PixelAnalysis => ("LINQ histogram", "PLINQ histogram"),
             _ => ("Run sequential", "Run PLINQ")
         };
         degreeSelect.Parent!.Visible = SelectedScenario == Scenario.Execution;
         var ordering = SelectedScenario == Scenario.Ordering;
-        preserveOrder.Visible = relaxOrder.Visible = ordering;
+        secondAction.Visible = !ordering;
+        preserveOrder.Visible = ordering;
+        relaxOrder.Visible = ordering;
+        preserveOrder.Checked = relaxOrder.Checked = false;
         ShowQuery(second: !ordering);
         SetRenderControls(running: false);
         ShowReference();
@@ -248,12 +254,6 @@ internal sealed class DemoWindow : Form
 
     private async Task RunAsync(bool second)
     {
-        if (SelectedScenario == Scenario.Ordering)
-        {
-            preserveOrder.Checked = second;
-            if (!second)
-                relaxOrder.Checked = false;
-        }
         ShowQuery(second);
         using var cancellation = new CancellationTokenSource();
         activeRender = cancellation;
@@ -558,6 +558,32 @@ internal sealed class DemoWindow : Form
                     TextFormatFlags.NoPadding | TextFormatFlags.SingleLine |
                     TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
+        }
+    }
+
+    private sealed class SidebarCheckBox : CheckBox
+    {
+        public SidebarCheckBox()
+        {
+            AutoSize = true;
+            ForeColor = Ink;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Enabled)
+            {
+                base.OnPaint(e);
+                return;
+            }
+
+            var state = Checked ? CheckBoxState.CheckedDisabled : CheckBoxState.UncheckedDisabled;
+            var glyph = CheckBoxRenderer.GetGlyphSize(e.Graphics, state);
+            CheckBoxRenderer.DrawCheckBox(e.Graphics, new Point(0, (Height - glyph.Height) / 2), state);
+            var textLeft = glyph.Width + 4;
+            var textBounds = new Rectangle(textLeft, 0, Width - textLeft, Height);
+            TextRenderer.DrawText(e.Graphics, Text, Font, textBounds, Muted,
+                TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
     }
 
