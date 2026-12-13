@@ -117,7 +117,7 @@ Notice where I put `Take(12)`. It picks the tiles first, then `Select(RenderTile
 
 ## 20–24 min · Decide when the preview gets its first result
 
-*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), then select **Preview delivery** in the app and set **Samples per pixel** to **10**.]*
+*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), then select **Merge Options** in the app and set **Samples per pixel** to **10**.]*
 
 `WithMergeOptions` tells PLINQ how to hand results from its workers back to the app. For a live preview, that choice affects how soon the app has something to show.
 

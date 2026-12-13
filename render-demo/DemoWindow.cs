@@ -26,7 +26,7 @@ internal sealed class DemoWindow : Form
     private readonly Button run = MakeButton("Run");
     private readonly Button stopReset = MakeButton("Reset");
     private readonly Font stopButtonBold = new("Segoe UI", 10, FontStyle.Bold);
-    private readonly ComboBox scenarioSelect = Choice(271, "Execution", "Ordering", "Preview delivery", "Pixel analysis");
+    private readonly ComboBox scenarioSelect = Choice(271, "Execution", "Ordering", "Merge Options", "Pixel analysis");
     private readonly ComboBox degreeSelect = Choice(96, "Default", "1", "2", "4");
     private readonly Label degreeLabel = MakeLabel("Task cap", 10, Muted);
     private readonly SidebarRadioButton firstOption = new() { Checked = true };
@@ -308,7 +308,7 @@ internal sealed class DemoWindow : Form
             Scenario.Ordering => "tiles\n  .AsParallel()\n" + (second ? "  .AsOrdered()\n" : "") +
                 "  .Take(12)\n  .Select(RenderTile);",
             Scenario.PreviewDelivery => "tiles\n  .AsParallel()\n  .WithMergeOptions(\n    ParallelMergeOptions.\n      " +
-                (second ? "FullyBuffered" : "NotBuffered") + ")\n  .Select(RenderTile);\nforeach (var tile in query) …",
+                (second ? "FullyBuffered" : "NotBuffered") + ")\n  .Select(RenderTile);",
             Scenario.PixelAnalysis when second => "cachedTiles.AsParallel()\n  .Aggregate(\n    () => new int[256],\n    CountPixelsIntoBins,\n    AddBinCounts,\n    bins => bins);",
             _ => "foreach (var tile\n    in cachedTiles)\n  CountPixelsIntoBins(\n    bins, tile);"
         };
