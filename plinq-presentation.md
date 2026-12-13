@@ -90,19 +90,16 @@ Start with tile #1, at the top left of the list. It arrives first, carrying its 
 
 So far, we’ve looked at where to place each tile after it arrives. Now I want to choose which tiles to render in the first place. For this preview, I want a strip of twelve tiles starting at the top-left corner. The tile list goes across each row from left to right, so the strip I want is tiles **0 through 11**.
 
-*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), switch to **Ordering**, and click **Run** with **Shuffle and take 12** selected. Point to the scattered tiles and their IDs in the sidebar.]*
+*[Show [30 · DEMO](presentation_images/plinq-30-demo.png), switch to **Ordering**, and click **Run** with **Take first 12 in any order** selected. Point to the preview and the tile IDs in the sidebar.]*
 
 ```csharp
-Random.Shared
-  .Shuffle(tiles);
-
 tiles
   .AsParallel()
   .Take(12)
   .Select(RenderTile);
 ```
 
-I shuffle the tile list first, then use `Take(12)` to choose twelve tiles from it. The shuffle gives us tiles from different parts of the image. `Take(12)` limits how many we render. The **Received** list shows which ones reached the app and when, in microseconds from the first tile. The total run time above the list is in seconds.
+This query uses `Take(12)` directly on the tile array. Our .NET runtime picks tiles 0 through 11 here, even without `AsOrdered()`. Those tiles can still reach the app in a different order. The **Received** list shows when each tile arrived, in microseconds from the first tile. The total run time above the list is in seconds.
 
 *[Select **Take first 12 in input order** and click **Run**. Point to the strip at the top left and the IDs 0 through 11.]*
 
@@ -114,7 +111,7 @@ tiles
   .Select(RenderTile);
 ```
 
-For the second run, I start with the original tile list and add `AsOrdered()` before `Take(12)`. Now the **Received** list starts at tile 0 and counts up to tile 11. The workers still render several tiles at once. If tile 5 finishes before tile 4, PLINQ holds it until it can send tile 4 first. The list shows which one the app received first.
+I add `AsOrdered()` before `Take(12)`. Now the **Received** list starts at tile 0 and counts up to tile 11. The workers still render several tiles at once. If tile 5 finishes before tile 4, PLINQ holds it until it can send tile 4 first. The list shows which one the app received first.
 
 Notice where I put `Take(12)`. It picks the tiles first, then `Select(RenderTile)` renders them. This way we render twelve tiles and skip the other 228. If I changed the order of the list, I’d use the tiles’ coordinates to pick the same strip.
 
