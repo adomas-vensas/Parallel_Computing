@@ -304,7 +304,7 @@ internal sealed class DemoWindow : Form
             Scenario.Execution when !second => "tiles\n  .Where(InRegion)\n  .Select(RenderTile)\n  .ToArray();",
             Scenario.Execution => "tiles\n  .AsParallel()\n  .WithCancellation(token)\n" +
                 (TaskCap is int cap ? $"  .WithDegreeOfParallelism({cap})\n" : "") +
-                "  .Where(InRegion)\n  .Select(RenderTile)\n  .ToArray();",
+                "  .Where(InRegion)\n  .Select(RenderTile);",
             Scenario.Ordering => "tiles\n  .AsParallel()\n" + (second ? "  .AsOrdered()\n" : "") +
                 "  .Take(12)\n  .Select(RenderTile);",
             Scenario.PreviewDelivery => "tiles\n  .AsParallel()\n  .WithMergeOptions(\n    ParallelMergeOptions.\n      " +

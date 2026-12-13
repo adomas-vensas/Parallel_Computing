@@ -53,7 +53,11 @@ internal sealed class Renderer(Scene scene)
         var query = tiles.AsParallel().WithCancellation(cancellationToken);
         if (degree is int limit)
             query = query.WithDegreeOfParallelism(limit);
-        var results = query.Where(InRegion).Select(RenderTile).ToArray();
+        var selected = query.Where(InRegion);
+        if (progress is not null)
+            return ReceiveTiles(selected, settings, progress, cancellationToken);
+
+        var results = selected.Select(RenderTile).ToArray();
         return new RenderResult(results, timer.Elapsed);
     }
 
