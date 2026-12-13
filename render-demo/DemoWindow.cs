@@ -309,7 +309,7 @@ internal sealed class DemoWindow : Form
                 "  .Take(12)\n  .Select(RenderTile);",
             Scenario.PreviewDelivery => "tiles\n  .AsParallel()\n  .WithMergeOptions(\n    ParallelMergeOptions.\n      " +
                 (second ? "FullyBuffered" : "NotBuffered") + ")\n  .Select(RenderTile);",
-            Scenario.PixelAnalysis when second => "cachedTiles.AsParallel()\n  .Aggregate(\n    () => new int[256],\n    CountPixelsIntoBins,\n    AddBinCounts,\n    bins => bins);",
+            Scenario.PixelAnalysis when second => "cachedTiles\n  .AsParallel()\n  .Aggregate(\n    () => new int[256],\n    CountPixelsIntoBins,\n    AddBinCounts,\n    bins => bins);",
             _ => "foreach (var tile\n    in cachedTiles)\n  CountPixelsIntoBins(\n    bins, tile);"
         };
         string[] highlighted = scenario switch
@@ -319,7 +319,7 @@ internal sealed class DemoWindow : Form
             Scenario.Ordering when second => [".AsOrdered()"],
             Scenario.Ordering => [".Take(12)"],
             Scenario.PreviewDelivery => [second ? "FullyBuffered" : "NotBuffered"],
-            Scenario.PixelAnalysis when second => ["cachedTiles.AsParallel()", ".Aggregate(", "AddBinCounts,"],
+            Scenario.PixelAnalysis when second => [".AsParallel()", ".Aggregate(", "AddBinCounts,"],
             _ => []
         };
         query.SetCode(code, highlighted);
@@ -495,8 +495,8 @@ internal sealed class DemoWindow : Form
         var label = !parallel ? "Sequential" : cap is int limit ? $"PLINQ cap {limit}" : "PLINQ default";
         executionResults[label] = result;
         var rows = executionResults.Select(item => $"{item.Key}  {Seconds(item.Value.Elapsed)}").ToList();
-        if (executionResults.Count > 1)
-            rows.Add(executionResults.Values.All(value => value.Hash == result.Hash) ? "Images match" : "Image mismatch");
+        if (executionResults.Values.Any(value => value.Hash != result.Hash))
+            rows.Add("Image mismatch");
         rows.Add($"Image {result.Hash}");
         comparison.Text = string.Join("\n", rows);
     }
@@ -507,8 +507,8 @@ internal sealed class DemoWindow : Form
         var rows = new List<string> { "First / last tile received" };
         foreach (var item in deliveryResults.OrderBy(item => item.Key))
             rows.Add($"{(item.Key ? "Buffered" : "Incremental")}  {Seconds(item.Value.First)} / {Seconds(item.Value.Last)}");
-        if (deliveryResults.Count > 1)
-            rows.Add(deliveryResults.Values.All(value => value.Hash == result.Hash) ? "Images match" : "Image mismatch");
+        if (deliveryResults.Values.Any(value => value.Hash != result.Hash))
+            rows.Add("Image mismatch");
         comparison.Text = string.Join("\n", rows);
     }
 
@@ -533,7 +533,7 @@ internal sealed class DemoWindow : Form
         preview.ShowHistogram(result.Bins);
         metrics.Text = FormattableString.Invariant($"Time Elapsed · {result.Elapsed.TotalMilliseconds:F2} ms");
         comparison.Text = $"{result.Bins.Sum():N0} pixels · {result.Bins.Length} bins" +
-            (parallel ? result.Matches ? "\nMatches sequential" : "\nHistogram mismatch" : "");
+            (result.Matches ? "" : "\nHistogram mismatch");
     }
 
     private void ShowSettings(RenderSettings settings)

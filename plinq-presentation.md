@@ -129,26 +129,22 @@ Several workers can finish tiles around the same time. The app reads the results
 
 With `FullyBuffered`, the workers still render tiles in parallel, but PLINQ keeps the finished tiles in memory. The app starts reading them once all the tiles are ready. That makes sense when the next step needs the complete frame, for example when saving it to a file.
 
-*[If the difference is hard to see live, show [65 · Preview delivery](presentation_images/backup_images/plinq-65-preview-delivery.png).]*
-
-The query still has to do any work that requires the full input. With `OrderBy`, for example, PLINQ needs all the items before it can return the first one in sorted order.
-
-*[Teaching reference. [Microsoft’s guide to merge options in PLINQ](https://learn.microsoft.com/dotnet/standard/parallel-programming/merge-options-in-plinq)]*
-
 ## 24–27 min · Reduce a frame to one histogram
 
-*[**DEMO**. If you returned to the slides, show [30 · DEMO](presentation_images/plinq-30-demo.png) before switching back. In **Pixel analysis**, select **LINQ histogram** and click **Run**. Repeat with **PLINQ histogram**. Point to the match against the sequential histogram.]*
+*[**DEMO**. If you returned to the slides, show [30 · DEMO](presentation_images/plinq-30-demo.png) before switching back. In **Pixel analysis**, select **LINQ histogram** and click **Run**. Repeat with **PLINQ histogram**.]*
 
 *[**SLIDES**. Show [70 · Histogram reduction](presentation_images/plinq-70-histogram-reduction.png) to trace the partition-local bins and combine step. If asked how the workers avoid interfering, use [50 · Private buffers and shared state](presentation_images/backup_images/plinq-50-shared-state.png).]*
 
 We’ve used PLINQ to produce an image. We can also use it to answer a question about that image. Suppose I want a histogram of brightness values so I can tell whether a frame has a lot of very dark or very bright pixels. The tiles are already in memory. Each tile can contribute counts to the histogram.
 
 ```csharp
-var histogram = cachedTiles.AsParallel().Aggregate(
-    () => new int[256],
-    (bins, tile) => CountPixelsIntoBins(bins, tile),
-    (left, right) => AddBinCounts(left, right),
-    bins => bins);
+var histogram = cachedTiles
+    .AsParallel()
+    .Aggregate(
+        () => new int[256],
+        (bins, tile) => CountPixelsIntoBins(bins, tile),
+        (left, right) => AddBinCounts(left, right),
+        bins => bins);
 ```
 
 The first function creates an empty bin array for a partition. The second counts pixels from a tile into its local array and returns that array. The third adds together the partial counts, bin by bin. The last function returns the combined histogram. Each partition can update its own counters while it works. The final combination is just integer addition.
