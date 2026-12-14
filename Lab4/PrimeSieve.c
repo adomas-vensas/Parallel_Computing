@@ -27,6 +27,7 @@ static int *SimpleSieve(int limit, int *count)
     if (composite == NULL || primes == NULL)
     {
         fprintf(stderr, "[Rank 0] Could not allocate the base sieve buffers.\n");
+        // Stop all processes because process 0 ran out of room for the first sieve.
         MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
     }
 
@@ -72,7 +73,7 @@ long long CountPrimes(long long n, int rank, int processCount, int segmentSize, 
         basePrimes = SimpleSieve(limit, &baseCount);
     }
 
-    // Send the base primes from rank 0 to everyone: first how many, then the primes themselves.
+    // Process 0 tells everyone how many small primes to make room for.
     MPI_Bcast(&baseCount, 1, MPI_INT, 0, MPI_COMM_WORLD);
     if (rank != 0)
     {
@@ -81,9 +82,11 @@ long long CountPrimes(long long n, int rank, int processCount, int segmentSize, 
         if (basePrimes == NULL)
         {
             fprintf(stderr, "[Rank %d] Could not allocate the base prime buffer.\n", rank);
+            // Stop all processes if one cannot make room for the list of small primes.
             MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
         }
     }
+    // Process 0 sends the same list of small primes to every other process.
     MPI_Bcast(basePrimes, baseCount, MPI_INT, 0, MPI_COMM_WORLD);
 
     // Number of odd numbers in [1, n]; only those are stored (index i = number 2i+1).
@@ -105,6 +108,7 @@ long long CountPrimes(long long n, int rank, int processCount, int segmentSize, 
     if (composite == NULL)
     {
         fprintf(stderr, "[Rank %d] Could not allocate the segment buffer.\n", rank);
+        // Stop all processes if one cannot make room to sieve its part of the numbers.
         MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
     }
 
@@ -144,8 +148,8 @@ long long CountPrimes(long long n, int rank, int processCount, int segmentSize, 
         fflush(stdout);
     }
 
-    // No segments left: add the private counts on rank 0.
     long long total = 0;
+    // Add up the prime counts from all processes and give the total to process 0.
     MPI_Reduce(&local, &total, 1, MPI_LONG_LONG_INT, MPI_SUM, 0, MPI_COMM_WORLD);
     free(composite);
     free(basePrimes);
