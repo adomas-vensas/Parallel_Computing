@@ -7,22 +7,30 @@ Socket(s):                               2
 mpirun (Open MPI) 5.0.8
 
 === Protocol (N = 200, 4 processes) ===
-[Rank 0] 6 base primes <= 14 sent to 4 processes; 100 odd numbers in 7 segments of 16
-[Rank 0] segment 0: odd numbers 1..31 -> 10 primes, local total 10
-[Rank 0] segment 4: odd numbers 129..159 -> 6 primes, local total 16
-[Rank 0] done, sending local total 16 to rank 0
+[Protocol lines updated to match the current -v format. Timings are from the original run.]
+[Rank 0] 6 base primes <= 14 sent to 4 processes; 100 odd numbers split into 7 segments of 16; prime 2 counted directly
+[Rank 0] took segment 0: odd numbers 1..31
+[Rank 0] segment 0 done: 10 primes [3, 5, 7, 11, 13, 17, 19, 23, 29, 31], local total 10
+[Rank 0] took segment 4: odd numbers 129..159
+[Rank 0] segment 4 done: 6 primes [131, 137, 139, 149, 151, 157], local total 16
+[Rank 0] no segments left, sending local total 16 to rank 0
 N = 200, processes = 4, segment = 16, repeats = 1
 Primes <= 200: 46
 Best time: 0.064 ms
 RESULT,200,16,4,0.064,46
-[Rank 3] segment 3: odd numbers 97..127 -> 7 primes, local total 7
-[Rank 3] done, sending local total 7 to rank 0
-[Rank 2] segment 2: odd numbers 65..95 -> 6 primes, local total 6
-[Rank 2] segment 6: odd numbers 193..199 -> 3 primes, local total 9
-[Rank 2] done, sending local total 9 to rank 0
-[Rank 1] segment 1: odd numbers 33..63 -> 7 primes, local total 7
-[Rank 1] segment 5: odd numbers 161..191 -> 6 primes, local total 13
-[Rank 1] done, sending local total 13 to rank 0
+[Rank 3] took segment 3: odd numbers 97..127
+[Rank 3] segment 3 done: 7 primes [97, 101, 103, 107, 109, 113, 127], local total 7
+[Rank 3] no segments left, sending local total 7 to rank 0
+[Rank 2] took segment 2: odd numbers 65..95
+[Rank 2] segment 2 done: 6 primes [67, 71, 73, 79, 83, 89], local total 6
+[Rank 2] took segment 6: odd numbers 193..199
+[Rank 2] segment 6 done: 3 primes [193, 197, 199], local total 9
+[Rank 2] no segments left, sending local total 9 to rank 0
+[Rank 1] took segment 1: odd numbers 33..63
+[Rank 1] segment 1 done: 7 primes [37, 41, 43, 47, 53, 59, 61], local total 7
+[Rank 1] took segment 5: odd numbers 161..191
+[Rank 1] segment 5 done: 6 primes [163, 167, 173, 179, 181, 191], local total 13
+[Rank 1] no segments left, sending local total 13 to rank 0
 
 === size: N = 1000000000, segment = 262144 ===
 N = 1000000000, processes = 1, segment = 262144, repeats = 3
