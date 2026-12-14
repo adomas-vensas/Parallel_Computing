@@ -139,7 +139,7 @@ Now that the image is rendered, I can use its pixels to see how much of the fram
 
 In the PLINQ version, each group of tiles gets its own set of brightness counters. That means two workers can count dark pixels at the same time without updating the same counter. Once the groups have finished counting, `Aggregate` uses `AddBinCounts` to add their totals together.
 
-*[**SLIDES**. Show [44 · Add the counts for each brightness bin](presentation_images/plinq-34-histogram-example.png). Trace down the dark-pixel column, then the light-pixel column.]*
+*[**SLIDES**. Show [34 · Add the counts for each brightness bin](presentation_images/plinq-34-histogram-example.png). Trace down the dark-pixel column, then the light-pixel column.]*
 
 Here’s that last step with just two brightness levels. We add the dark counts together and the light counts together. The real histogram does the same addition for all 256 brightness levels. That’s the **reduction**. Several groups count their pixels independently, and we combine their counts into one histogram for the whole frame.
 
