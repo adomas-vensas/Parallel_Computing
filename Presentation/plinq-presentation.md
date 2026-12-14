@@ -68,7 +68,7 @@ That distinction matters in an editor. If a render is the only thing running, it
 
 There’s another editor problem. If the user moves the camera while a preview is rendering, the app can cancel that render and start work on the new view.
 
-*[Set **Samples per pixel** to **1024** and click **Run** with **PLINQ** selected. Click **Reset** while the tiles are coming in. Point to the cancellation call in the sidebar query. Return **Samples per pixel** to **10** and **Task cap** to **Default** before continuing.]*
+*[With **PLINQ** selected, return **Task cap** to **Default**, set **Samples per pixel** to **1024**, and click **Run**. Click **Reset** while the tiles are coming in. Point to the cancellation call in the sidebar query. Return **Samples per pixel** to **10** before continuing.]*
 
 ```csharp
 var renderedTiles = tiles
@@ -84,9 +84,9 @@ var renderedTiles = tiles
 
 ## 15–20 min · Choose which tiles you want back
 
-*[Show [20 · Assemble by coordinates](presentation_images/plinq-20-assemble-by-coordinates.png). Point to tile #1 at the top left of the arrival list, then to the matching coordinates at the bottom right of the finished image.]*
+*[Show [20 · Place each tile by its coordinates](presentation_images/plinq-20-assemble-by-coordinates.png). Point to the first result at the top left of the arrival list, then to the matching coordinates at the bottom right of the finished image.]*
 
-Start with tile #1, at the top left of the list. It arrives first, carrying its pixels and the coordinates. Find those same coordinates in the finished image on the right. That’s where I place the tile, in the bottom-right corner. I can place each tile as soon as it arrives because its coordinates tell me where it goes.
+Start with the first result in this four-tile illustration. It carries its pixels and the coordinates (320, 180). Find those same coordinates in the finished image on the right. That’s where I place the tile, in the bottom-right corner. I can place each tile as soon as it arrives because its coordinates tell me where it goes.
 
 So far, we’ve looked at where to place each tile after it arrives. Now I want to choose which tiles to render in the first place. For this preview, I want a strip of twelve tiles starting at the top-left corner. The tile list goes across each row from left to right, so the strip I want is tiles **0 through 11**.
 
@@ -99,7 +99,7 @@ tiles
   .Select(RenderTile);
 ```
 
-This query uses `Take(12)` directly on the tile array. Those tiles can still reach the app in a different order. The **Received** list shows when each tile arrived, in microseconds from the first tile.
+This query uses `Take(12)` directly on the tile array. It may select the same first twelve tiles as the ordered run. Only the ordered query guarantees which tiles arrive and in what order. The **Received** list shows when each tile arrived, in microseconds from the first tile.
 
 *[Select **Take first 12 in input order** and click **Run**. Point to the strip at the top left and the IDs 0 through 11.]*
 
@@ -131,7 +131,7 @@ With `FullyBuffered`, the workers still render tiles in parallel, but PLINQ keep
 
 ## 24–27 min · Reduce a frame to one histogram
 
-Now that the image is rendered, I can use its pixels to see how much of the frame is dark or bright. A histogram counts how many pixels fall into each brightness level.
+The app uses the last completed full render, or the bundled frame on a fresh launch. I can use those pixels to see how much of the frame is dark or bright. A histogram counts how many pixels fall into each brightness level.
 
 *[**DEMO**. If you returned to the slides, show [DEMO](presentation_images/demo.png) before switching back. In **Pixel analysis**, select **LINQ histogram** and click **Run**. Repeat with **PLINQ histogram**.]*
 
