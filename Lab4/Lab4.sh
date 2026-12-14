@@ -8,7 +8,7 @@
 # Output: lab4-<jobid>.out (full log) and results.csv (for the report).
 
 module load openmpi
-mpicc -O2 -std=c11 -o sieve_mpi sieve_mpi.c -lm || exit 1
+mpicc -O2 -std=c11 -o sieve_mpi sieve_mpi.c PrimeSieve.c -lm || exit 1
 
 PROCS="1 2 4 8 16 32 64 128 256"
 REPEATS=3
