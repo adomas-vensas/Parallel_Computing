@@ -1,6 +1,6 @@
 # PLINQ presentation visuals
 
-The PNGs are full-slide 1920 × 1080 images. The [speaking script](../plinq-presentation.md) gives the full stage directions.
+The PNGs are full-slide 1920 × 1080 images. The [speaking script](../plinq-presentation.md) gives the full stage directions, and the [demo README](../render-demo/README.md) explains how to launch the app.
 
 In the demo, select a query with the radio buttons, then click **Run**.
 
@@ -9,8 +9,8 @@ In the demo, select a query with the radio buttons, then click **Run**.
 | **0–3 min** | [1 · Title slide](plinq-1-title.png) → [5 · Partial frame](plinq-5-partial-frame.png). |
 | **3–8 min** | [10 · Sequential LINQ and PLINQ](plinq-10-sequential-vs-plinq.png) → [15 · How PLINQ runs the tile query](plinq-15-partition-execute-collect.png). |
 | **8–15 min** | Show [DEMO](demo.png). In **Execution**, run sequential and default PLINQ, then repeat with **Task cap** set to **2**. Start a heavier run and cancel it with **Reset**. |
-| **15–20 min** | [20 · Put them back by coordinates](plinq-20-assemble-by-coordinates.png) → [DEMO](demo.png). In **Ordering**, run **Take first 12 in any order** and then **Take first 12 in input order**. Compare the order of the tile IDs in the sidebar. |
-| **20–24 min** | [DEMO](demo.png). Run **Incremental preview** and **Fully buffered**, comparing the first and last tile times. |
+| **15–20 min** | [20 · Place each tile by its coordinates](plinq-20-assemble-by-coordinates.png) → [DEMO](demo.png). In **Ordering**, run **Take first 12 in any order** and then **Take first 12 in input order**. Compare the tile IDs and their delivery order in the sidebar. Both runs can select the same tiles. |
+| **20–24 min** | [DEMO](demo.png). In **Merge Options**, run **Incremental preview** and **Fully buffered**, comparing the first and last tile times. |
 | **24–27 min** | Use [DEMO](demo.png) if switching back to the app. Run both histograms in **Pixel analysis**. Show [25 · Histogram reduction](plinq-25-histogram-reduction.png), then [34 · Add the counts for each brightness bin](plinq-34-histogram-example.png) for the worked example. |
 | **27–30 min** | [35 · Benchmark results](plinq-35-benchmark-results.png) → [40 · Conclusion](plinq-40-conclusion.png). |
 
